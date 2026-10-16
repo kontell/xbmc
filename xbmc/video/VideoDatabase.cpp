@@ -5071,8 +5071,10 @@ void CVideoDatabase::DeleteTvShow(int idTvShow, bool bKeepId /* = false */)
   catch (...)
   {
     CLog::LogF(LOGERROR, "({}) failed", idTvShow);
-    if (!inTransaction)
-      RollbackTransaction();
+    // In a transaction opened elsewhere, the failure is for its owner to roll back
+    if (inTransaction)
+      throw;
+    RollbackTransaction();
   }
 }
 
@@ -5199,8 +5201,10 @@ void CVideoDatabase::DeleteMusicVideo(int idMVideo, bool bKeepId /* = false */)
   catch (...)
   {
     CLog::LogF(LOGERROR, "failed");
-    if (!inTransaction)
-      RollbackTransaction();
+    // In a transaction opened elsewhere, the failure is for its owner to roll back
+    if (inTransaction)
+      throw;
+    RollbackTransaction();
   }
 }
 
@@ -7329,7 +7333,8 @@ void CVideoDatabase::RemoveContentForPath(const std::string& strPath,
                 GetDbId(PrepareSQL("SELECT idSet FROM movie WHERE idMovie=%i", movieId))};
             if (idSet > 0)
               sets.insert(idSet);
-            DeleteMovie(movieId);
+            if (!DeleteMovie(movieId))
+              throw DbErrors("Unable to remove movie %i", movieId);
             removed = true;
           }
           else
@@ -7359,7 +7364,7 @@ void CVideoDatabase::RemoveContentForPath(const std::string& strPath,
       }
     }
 
-    // A set is only listed through its movies, so one the removal emptied would stay unseen
+    // A set is only listed through its movies, so one that this removal emptied would stay unseen
     for (const int idSet : sets)
     {
       if (GetSingleValueInt(PrepareSQL("SELECT COUNT(*) FROM movie WHERE idSet=%i", idSet)) == 0)
