@@ -1623,9 +1623,11 @@ int CVideoDatabase::AddToTable(const std::string& table, const std::string& firs
     if (nullptr == m_pDS)
       return -1;
 
+    // Ordered so that names differing only by case resolve to the same one every time
     std::string strSQL =
-        PrepareSQL("SELECT %s FROM %s WHERE %s = '%s' COLLATE NOCASE", firstField.c_str(),
-                   table.c_str(), secondField.c_str(), value.substr(0, 255).c_str());
+        PrepareSQL("SELECT %s FROM %s WHERE %s = '%s' COLLATE NOCASE ORDER BY %s",
+                   firstField.c_str(), table.c_str(), secondField.c_str(),
+                   value.substr(0, 255).c_str(), secondField.c_str());
     m_pDS->query(strSQL);
     if (m_pDS->num_rows() == 0)
     {
