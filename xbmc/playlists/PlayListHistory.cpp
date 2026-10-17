@@ -306,7 +306,7 @@ CPlayListHistoryEntry CPlayListHistoryEntry::FromPlayList(const CPlayList& playl
   return entry;
 }
 
-void CPlayListHistory::Add(CPlayListHistoryEntry entry)
+void CPlayListHistory::Add(CPlayListHistoryEntry entry, int keep)
 {
   if (entry.tracks.empty())
     return;
@@ -320,8 +320,8 @@ void CPlayListHistory::Add(CPlayListHistoryEntry entry)
 
   std::erase_if(entries, [&added](const auto& older) { return older->HasTracksOf(*added); });
   entries.insert(entries.begin(), added);
-  if (entries.size() > MAX_ENTRIES)
-    entries.resize(MAX_ENTRIES);
+  if (keep > 0 && entries.size() > static_cast<size_t>(keep))
+    entries.resize(keep);
   QueueSave();
 }
 
@@ -412,8 +412,6 @@ void CPlayListHistory::Store::Load()
                              { return newer->HasTracksOf(entry); }))
       entries.emplace_back(std::make_shared<const CPlayListHistoryEntry>(std::move(entry)));
   }
-  if (entries.size() > MAX_ENTRIES)
-    entries.resize(MAX_ENTRIES);
 }
 
 void CPlayListHistory::Store::SaveChanges()

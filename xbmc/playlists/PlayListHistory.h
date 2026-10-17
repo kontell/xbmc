@@ -108,8 +108,6 @@ public:
 class CPlayListHistory
 {
 public:
-  static constexpr int MAX_ENTRIES = 20;
-
   explicit CPlayListHistory(std::string folder = {});
   ~CPlayListHistory();
 
@@ -119,8 +117,10 @@ public:
   /*!
    * \brief Put an entry at the front of the history, in place of an older one of the same tracks,
    * unless it repeats the newest one. The history is saved in the background.
+   * \param entry The entry.
+   * \param keep How many entries to keep.
    */
-  void Add(CPlayListHistoryEntry entry);
+  void Add(CPlayListHistoryEntry entry, int keep);
 
   /*! \brief Save what has not been saved in the background yet, or wait for that save. */
   void Flush();
