@@ -85,6 +85,11 @@ protected:
   void SetSyncType(bool passthrough);
   //! A realtime stream's audio is decoded, to be resampled, unless the stream allows passthrough
   bool MustDecodeRealtime();
+  //! Whether a bitstream may be output as it is: not with the display clock, not for a
+  //! realtime stream that must be decoded, and not while a tempo is asked for.
+  bool AllowPassthrough();
+  //! Ask the stream for the playing rate when a tempo is in force and the audio is the clock.
+  void UpdateResampleRatio();
 
   CDVDMessageQueue m_messageQueue;
   CDVDMessageQueue& m_messageParent;
