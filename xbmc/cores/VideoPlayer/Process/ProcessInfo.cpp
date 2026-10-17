@@ -13,6 +13,7 @@
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
 
+#include <algorithm>
 #include <memory>
 #include <mutex>
 
@@ -743,23 +744,25 @@ float CProcessInfo::GetNewTempo()
 
 float CProcessInfo::MinTempoPlatform()
 {
-  return 0.75f;
+  return 0.5f;
 }
 
 float CProcessInfo::MaxTempoPlatform()
 {
-  return 1.55f;
+  // FFmpeg's atempo filter goes to 100 and speech is still followed at 5. Video has to be
+  // decoded that much faster too; a platform that cannot narrows it here.
+  return 5.0f;
 }
 
 bool CProcessInfo::IsTempoAllowed(float tempo)
 {
-  if ((tempo > MinTempoPlatform() ||
-       tempo > CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_minTempo - 0.05f) &&
-      (tempo < MaxTempoPlatform() ||
-       tempo < CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_maxTempo + 0.05f))
-    return true;
+  // the platform's range, narrowed by the mintempo and maxtempo advanced settings
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
+  const float minTempo = std::max(MinTempoPlatform(), settings->m_minTempo);
+  const float maxTempo = std::min(MaxTempoPlatform(), settings->m_maxTempo);
 
-  return false;
+  // both ends inclusive, with room for the float a 0.1 step lands on
+  return tempo > minTempo - 0.05f && tempo < maxTempo + 0.05f;
 }
 
 unsigned int CProcessInfo::GetMaxPassthroughOffSyncDuration() const
