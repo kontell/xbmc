@@ -102,6 +102,7 @@ public:
   std::optional<double> GetSeekPosition() const override { return m_seekPosition; }
   bool SeekByte(int64_t pos);
   int GetStreamLength() override;
+  double GetPresentationTimeOffset() override;
   CDemuxStream* GetStream(int iStreamId) const override;
   std::vector<CDemuxStream*> GetStreams() const override;
   int GetNrOfStreams() const override;
@@ -146,6 +147,8 @@ protected:
 #ifdef HAVE_LIBBLURAY
   void ConvertBlurayTimestamps(DemuxPacket* packet, const AVStream* stream);
 #endif
+  //! The timestamp, in seconds, that ConvertTimestamp() takes off every packet
+  double StartTime() const;
   bool IsProgramChange();
   unsigned int HLSSelectProgram();
 
