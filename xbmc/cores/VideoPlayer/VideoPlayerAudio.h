@@ -91,6 +91,9 @@ protected:
   void SetSyncType(bool passthrough);
   //! A realtime stream's audio is decoded, to be resampled, unless the stream allows passthrough
   bool MustDecodeRealtime();
+  //! Whether the audio is resampled to the clock: with the display clock, and for a realtime
+  //! stream except at a tempo, when the audio is the clock as for any other stream.
+  bool ResampleToClock() const;
   //! Whether a bitstream may be output as it is: not with the display clock, not for a
   //! realtime stream that must be decoded, and not while a tempo is asked for.
   bool AllowPassthrough();
