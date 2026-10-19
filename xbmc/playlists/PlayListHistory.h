@@ -118,12 +118,15 @@ public:
    * \brief Put an entry at the front of the history, in place of an older one of the same tracks,
    * unless it repeats the newest one. The history is saved in the background.
    * \param entry The entry.
-   * \param keep How many entries to keep.
+   * \param keep How many entries to keep; with 0 the entry is not added.
    */
   void Add(CPlayListHistoryEntry entry, int keep);
 
   /*! \brief Save what has not been saved in the background yet, or wait for that save. */
   void Flush();
+
+  /*! \brief Drop the oldest entries beyond the given number; 0 empties the history. */
+  void Trim(int keep);
 
   bool HasEntries() const;
 
