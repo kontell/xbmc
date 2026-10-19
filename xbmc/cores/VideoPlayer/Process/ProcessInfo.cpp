@@ -761,8 +761,10 @@ bool CProcessInfo::IsTempoAllowed(float tempo)
   const float minTempo = std::max(MinTempoPlatform(), settings->m_minTempo);
   const float maxTempo = std::min(MaxTempoPlatform(), settings->m_maxTempo);
 
-  // both ends inclusive, with room for the float a 0.1 step lands on
-  return tempo > minTempo - 0.05f && tempo < maxTempo + 0.05f;
+  // both ends inclusive, with room for the float a 0.1 step lands on and nothing more: the audio
+  // cannot follow a clock set outside them
+  constexpr float rounding = 0.0005f;
+  return tempo >= minTempo - rounding && tempo <= maxTempo + rounding;
 }
 
 unsigned int CProcessInfo::GetMaxPassthroughOffSyncDuration() const
