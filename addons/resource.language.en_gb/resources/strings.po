@@ -26812,3 +26812,15 @@ msgstr ""
 msgctxt "#40914"
 msgid "Restore the last music playlist"
 msgstr ""
+
+#. Setting "musicplayer.restoreplaylistaftervideo"
+#: system/settings/settings.xml
+msgctxt "#40915"
+msgid "Restore after a video"
+msgstr ""
+
+#. Description of setting with label #40915 "Restore after a video"
+#: system/settings/settings.xml
+msgctxt "#40916"
+msgid "When a video takes over from a music playlist, put the playlist back once the video is stopped or ends."
+msgstr ""
