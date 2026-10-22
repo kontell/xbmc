@@ -1705,6 +1705,7 @@ bool CApplication::Stop(int exitCode)
   bool success = true;
 
   CLog::Log(LOGINFO, "Stopping player");
+  CServiceBroker::GetPlaylistPlayer().ForgetReplacedPlaylist();
   CServiceBroker::GetPlaylistPlayer().RecordMusicPlaylist();
   // the job manager that saves it is stopped below
   CServiceBroker::GetPlaylistPlayer().GetHistory().Flush();
@@ -2110,6 +2111,7 @@ void CApplication::PlaybackCleanup()
   {
     stackHelper->Clear();
     appPlayer->ResetPlayer();
+    CServiceBroker::GetPlaylistPlayer().RestoreReplacedPlaylist();
   }
 
   if (CServiceBroker::GetAppParams()->IsTestMode())
