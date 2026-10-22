@@ -647,7 +647,7 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
       CServiceBroker::GetAnnouncementManager()->Announce(
           ANNOUNCEMENT::PlayerEvent{ANNOUNCEMENT::EVENT::PLAYER::Play{
               m_app.CurrentFileItemPtr(), 1, PlayingStreams(m_app.CurrentFileItem()),
-              m_app.GetComponent<CApplicationPlayer>()->GetPlayTempo()}});
+              m_app.GetComponent<CApplicationPlayer>()->GetPlayTempoDecimal()}});
 
       // we don't want a busy dialog when switching channels
       const auto appPlayer = m_app.GetComponent<CApplicationPlayer>();
@@ -831,7 +831,7 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
       CServiceBroker::GetAnnouncementManager()->Announce(
           ANNOUNCEMENT::PlayerEvent{ANNOUNCEMENT::EVENT::PLAYER::AVStart{
               m_app.CurrentFileItemPtr(), PlayingStreams(m_app.CurrentFileItem()),
-              m_app.GetComponent<CApplicationPlayer>()->GetPlayTempo()}});
+              m_app.GetComponent<CApplicationPlayer>()->GetPlayTempoDecimal()}});
       m_app.m_playerEvent.Set();
 #ifdef HAS_PYTHON
       // informs python script currently running playback has started
@@ -851,7 +851,7 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
       CServiceBroker::GetAnnouncementManager()->Announce(
           ANNOUNCEMENT::PlayerEvent{ANNOUNCEMENT::EVENT::PLAYER::AVChange{
               m_app.CurrentFileItemPtr(), PlayingStreams(m_app.CurrentFileItem()),
-              m_app.GetComponent<CApplicationPlayer>()->GetPlayTempo()}});
+              m_app.GetComponent<CApplicationPlayer>()->GetPlayTempoDecimal()}});
       return true;
     }
 
@@ -860,7 +860,7 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
       CServiceBroker::GetAnnouncementManager()->Announce(
           ANNOUNCEMENT::PlayerEvent{ANNOUNCEMENT::EVENT::PLAYER::Pause{
               m_app.CurrentFileItemPtr(), PlayingStreams(m_app.CurrentFileItem()),
-              m_app.GetComponent<CApplicationPlayer>()->GetPlayTempo()}});
+              m_app.GetComponent<CApplicationPlayer>()->GetPlayTempoDecimal()}});
       return true;
     }
 
@@ -869,7 +869,7 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
       CServiceBroker::GetAnnouncementManager()->Announce(
           ANNOUNCEMENT::PlayerEvent{ANNOUNCEMENT::EVENT::PLAYER::Resume{
               m_app.CurrentFileItemPtr(), PlayingStreams(m_app.CurrentFileItem()),
-              m_app.GetComponent<CApplicationPlayer>()->GetPlayTempo()}});
+              m_app.GetComponent<CApplicationPlayer>()->GetPlayTempoDecimal()}});
       return true;
     }
 
@@ -883,7 +883,7 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
           ANNOUNCEMENT::PlayerEvent{ANNOUNCEMENT::EVENT::PLAYER::Seek{
               m_app.CurrentFileItemPtr(), static_cast<int>(appPlayer->GetPlaySpeed()),
               std::chrono::milliseconds{iTime}, std::chrono::milliseconds{seekOffset},
-              PlayingStreams(m_app.CurrentFileItem()), appPlayer->GetPlayTempo()}});
+              PlayingStreams(m_app.CurrentFileItem()), appPlayer->GetPlayTempoDecimal()}});
 
       CDataCacheCore::GetInstance().SeekFinished(static_cast<int>(seekOffset));
 
@@ -897,7 +897,7 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
           ANNOUNCEMENT::PlayerEvent{ANNOUNCEMENT::EVENT::PLAYER::SpeedChanged{
               m_app.CurrentFileItemPtr(), message.GetParam1(),
               PlayingStreams(m_app.CurrentFileItem()),
-              m_app.GetComponent<CApplicationPlayer>()->GetPlayTempo()}});
+              m_app.GetComponent<CApplicationPlayer>()->GetPlayTempoDecimal()}});
 
       return true;
     }
