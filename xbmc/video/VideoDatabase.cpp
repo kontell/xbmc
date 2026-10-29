@@ -276,7 +276,10 @@ void CVideoDatabase::CreateAnalytics()
   // An actor is looked up by name regardless of case, which sqlite's own index of the names can't
   // serve. MySQL's is case-insensitive already.
   if (m_sqlite)
+  {
     m_pDS->exec("CREATE INDEX ix_actor_2 ON actor (name COLLATE NOCASE)");
+    KODI::DATABASE::CVideoDatabaseDDL::CreateNameLookupIndices(*this);
+  }
 }
 
 //********************************************************************************************************************************
