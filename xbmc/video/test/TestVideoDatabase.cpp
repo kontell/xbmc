@@ -3719,3 +3719,15 @@ TEST_F(TestVideoDatabase, AFilesPlayStateEditIsRefusedOrStoredWhole)
   EXPECT_EQ(3, details.GetPlayCount());
   EXPECT_EQ(600.0, details.GetResumePoint().timeInSeconds);
 }
+
+TEST_F(TestVideoDatabase, NamesAreLookedUpThroughCaseInsensitiveIndices)
+{
+  for (const char* table : {"studio", "tag"})
+  {
+    EXPECT_EQ(1,
+              m_db.GetSingleValueInt(m_db.PrepareSQL(
+                  "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='ix_%s_nocase'",
+                  table)))
+        << table;
+  }
+}
