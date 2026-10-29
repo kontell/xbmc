@@ -2185,7 +2185,8 @@
         "seasonid",
         "ratings",
         "genre",
-        "studio"
+        "studio",
+        "tag"
       ]
     }
   },
@@ -2760,6 +2761,9 @@
         "$ref": "#/$defs/Array.String"
       },
       "genre": {
+        "$ref": "#/$defs/Array.String"
+      },
+      "tag": {
         "$ref": "#/$defs/Array.String"
       }
     },

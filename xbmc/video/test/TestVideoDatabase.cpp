@@ -116,9 +116,12 @@ protected:
     return KODI::TEST::AddTvShow(m_db, title, folders, details);
   }
 
-  int AddEpisode(int idShow, const std::string& fileAndPath, int episode)
+  int AddEpisode(int idShow,
+                 const std::string& fileAndPath,
+                 int episode,
+                 const std::vector<std::string>& tags = {})
   {
-    return KODI::TEST::AddEpisode(m_db, idShow, fileAndPath, episode);
+    return KODI::TEST::AddEpisode(m_db, idShow, fileAndPath, episode, "", tags);
   }
 
   //! The number of rows of \p table whose \p column is \p id
@@ -137,6 +140,28 @@ protected:
         std::u8string{reinterpret_cast<const char8_t*>(path.data()), path.size()}};
     std::filesystem::last_write_time(native, std::filesystem::last_write_time(native) -
                                                  std::chrono::hours{48});
+  }
+
+  std::vector<std::string> EpisodeTags(int idEpisode)
+  {
+    CVideoInfoTag details;
+    m_db.GetEpisodeInfo("", details, idEpisode);
+    return details.m_tags;
+  }
+
+  // The episodes a smart playlist's tag rule finds
+  std::set<int> EpisodesWhereTag(const std::string& op, const std::string& tag)
+  {
+    CVideoDbUrl url;
+    EXPECT_TRUE(url.FromString("videodb://tvshows/titles/-1/-1/"));
+    url.AddOption("xsp", R"({"type":"episodes","rules":{"and":[{"field":"tag","operator":")" + op +
+                             R"(","value":")" + tag + R"("}]}})");
+    CFileItemList items;
+    EXPECT_TRUE(m_db.GetEpisodesByWhere(url.ToString(), CDatabase::Filter(), items));
+    std::set<int> episodes;
+    for (const auto& item : items)
+      episodes.insert(item->GetVideoInfoTag()->m_iDbId);
+    return episodes;
   }
 
   // A movie with the given art, and a second movie with the given art converted into a version
@@ -987,6 +1012,80 @@ TEST_F(TestVideoDatabase, ListArtIsTheArtOfEachItemLoadedAlone)
     ASSERT_TRUE(m_db.GetArtForItem(id, "movie", alone));
     EXPECT_EQ(alone, art[id]) << id;
   }
+}
+
+TEST_F(TestVideoDatabase, AnEpisodeKeepsItsTags)
+{
+  const int idShow{AddTvShow("/tv/Show/")};
+  ASSERT_GT(idShow, 0);
+  const int idEpisode{AddEpisode(idShow, "/tv/Show/e01.mkv", 1, {"Favourite", "Pilot"})};
+  ASSERT_GT(idEpisode, 0);
+
+  EXPECT_EQ((std::vector<std::string>{"Favourite", "Pilot"}), EpisodeTags(idEpisode));
+}
+
+TEST_F(TestVideoDatabase, SettingAnEpisodeAgainReplacesItsTags)
+{
+  const int idShow{AddTvShow("/tv/Show/")};
+  ASSERT_GT(idShow, 0);
+  const int idEpisode{AddEpisode(idShow, "/tv/Show/e01.mkv", 1, {"Favourite", "Pilot"})};
+  ASSERT_GT(idEpisode, 0);
+
+  CVideoInfoTag details;
+  ASSERT_TRUE(m_db.GetEpisodeInfo("", details, idEpisode));
+  ASSERT_EQ(idEpisode, m_db.SetDetailsForEpisode(details, KODI::ART::Artwork{}, idShow, idEpisode));
+  EXPECT_EQ((std::vector<std::string>{"Favourite", "Pilot"}), EpisodeTags(idEpisode));
+
+  details.SetTags({"Pilot"});
+  ASSERT_EQ(idEpisode, m_db.SetDetailsForEpisode(details, KODI::ART::Artwork{}, idShow, idEpisode));
+  EXPECT_EQ(std::vector<std::string>{"Pilot"}, EpisodeTags(idEpisode));
+}
+
+TEST_F(TestVideoDatabase, RemovingAnEpisodeRemovesItsTags)
+{
+  const int idShow{AddTvShow("/tv/Show/")};
+  ASSERT_GT(idShow, 0);
+  const int idEpisode{AddEpisode(idShow, "/tv/Show/e01.mkv", 1, {"Favourite"})};
+  ASSERT_GT(idEpisode, 0);
+  ASSERT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM tag_link WHERE media_type='episode'"));
+
+  m_db.DeleteEpisode(idEpisode);
+
+  EXPECT_EQ(0, m_db.GetSingleValueInt("SELECT COUNT(*) FROM tag_link WHERE media_type='episode'"));
+  EXPECT_EQ(0, m_db.GetSingleValueInt("SELECT COUNT(*) FROM tag WHERE name='Favourite'"));
+}
+
+TEST_F(TestVideoDatabase, RemovingATagFromEpisodesUntagsThem)
+{
+  const int idShow{AddTvShow("/tv/Show/")};
+  ASSERT_GT(idShow, 0);
+  const int idEpisode{AddEpisode(idShow, "/tv/Show/e01.mkv", 1, {"Favourite"})};
+  ASSERT_GT(idEpisode, 0);
+  const int idTag{m_db.GetSingleValueInt("SELECT tag_id FROM tag WHERE name='Favourite'")};
+  ASSERT_GT(idTag, 0);
+
+  m_db.DeleteTag(idTag, VideoDbContentType::EPISODES);
+
+  EXPECT_TRUE(EpisodeTags(idEpisode).empty());
+}
+
+TEST_F(TestVideoDatabase, ASmartPlaylistTagRuleFindsEpisodesTaggedThemselvesOrByTheirShow)
+{
+  CVideoInfoTag kids;
+  kids.SetTags({"Favourite"});
+  const int idKids{AddTvShow("Kids", {"/tv/Kids/"}, kids)};
+  ASSERT_GT(idKids, 0);
+  const int idShow{AddTvShow("/tv/Show/")};
+  ASSERT_GT(idShow, 0);
+  const int byShow{AddEpisode(idKids, "/tv/Kids/e01.mkv", 1)};
+  const int tagged{AddEpisode(idShow, "/tv/Show/e01.mkv", 1, {"Favourite"})};
+  const int untagged{AddEpisode(idShow, "/tv/Show/e02.mkv", 2)};
+  ASSERT_GT(byShow, 0);
+  ASSERT_GT(tagged, 0);
+  ASSERT_GT(untagged, 0);
+
+  EXPECT_EQ((std::set<int>{byShow, tagged}), EpisodesWhereTag("is", "Favourite"));
+  EXPECT_EQ(std::set<int>{untagged}, EpisodesWhereTag("isnot", "Favourite"));
 }
 
 TEST_F(TestVideoDatabase, GetPlayCountsListingInsideArchiveAcrossZipAndArchiveProtocols)
