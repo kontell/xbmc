@@ -320,6 +320,16 @@ void CVideoDatabaseDDL::CreateIndices(CDatabase& db)
                                 VIDEODB_ID_TV_TITLE, VIDEODB_ID_TV_PREMIERED));
 }
 
+void CVideoDatabaseDDL::CreateNameLookupIndices(CDatabase& db)
+{
+  // AddToTable() finds a name regardless of case, which SQLite can answer from an index only when
+  // the index uses NOCASE. Without one, each studio and tag of every item scanned is a scan of the
+  // whole table.
+  for (const char* table : {"studio", "tag"})
+    db.ExecuteQuery(
+        db.PrepareSQL("CREATE INDEX ix_%s_nocase ON %s (name COLLATE NOCASE)", table, table));
+}
+
 void CVideoDatabaseDDL::CreateTriggers(CDatabase& db)
 {
   CLog::Log(LOGINFO, "Creating video database triggers");
