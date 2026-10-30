@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 class CVariant;
 struct AudioStreamInfo;
 struct SubtitleStreamInfo;
@@ -20,7 +22,7 @@ namespace KODI::INTERFACES
 {
 
 //! Write a time in milliseconds as hours, minutes, seconds and milliseconds.
-void MillisecondsToTimeObject(int time, CVariant& result);
+void MillisecondsToTimeObject(int64_t time, CVariant& result);
 
 CVariant StreamToObject(int index, const AudioStreamInfo& info);
 CVariant StreamToObject(int index, const VideoStreamInfo& info);

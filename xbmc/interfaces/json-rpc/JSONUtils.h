@@ -17,6 +17,7 @@
 #include "utils/StringUtils.h"
 #include "utils/Variant.h"
 
+#include <cstdint>
 #include <set>
 #include <stdlib.h>
 #include <string.h>
@@ -49,7 +50,7 @@ namespace JSONRPC
   class CJSONUtils
   {
   public:
-    static void MillisecondsToTimeObject(int time, CVariant &result)
+    static void MillisecondsToTimeObject(int64_t time, CVariant& result)
     {
       KODI::INTERFACES::MillisecondsToTimeObject(time, result);
     }
