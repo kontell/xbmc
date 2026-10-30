@@ -1814,7 +1814,6 @@ void CVideoPlayer::Process()
     }
 
     emptySince.reset();
-    m_sourceDrySince = {};
 
     if (!pPacket)
     {
@@ -1878,6 +1877,9 @@ void CVideoPlayer::Process()
       // input stream asked us to just retry
       if(next == CDVDInputStream::NEXTSTREAM_RETRY)
       {
+        // nothing to read, as an empty packet says
+        if (m_sourceDrySince == std::chrono::steady_clock::time_point{})
+          m_sourceDrySince = std::chrono::steady_clock::now();
         CThread::Sleep(100ms);
         continue;
       }
@@ -1910,6 +1912,8 @@ void CVideoPlayer::Process()
 
       break;
     }
+
+    m_sourceDrySince = {};
 
     // Drop the packets the demuxer replays after a subtitle stream change
     if (IsReplayedPacket(pStream, pPacket))
