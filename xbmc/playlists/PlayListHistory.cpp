@@ -356,6 +356,14 @@ bool CPlayListHistory::HasEntries() const
   return !m_store->entries.empty();
 }
 
+std::optional<CPlayListHistoryEntry> CPlayListHistory::Newest() const
+{
+  std::unique_lock lock(m_store->section);
+  if (m_store->entries.empty())
+    return std::nullopt;
+  return *m_store->entries.front();
+}
+
 std::vector<CPlayListHistoryEntry> CPlayListHistory::Entries() const
 {
   Store::Entries entries;
