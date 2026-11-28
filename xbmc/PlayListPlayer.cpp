@@ -106,9 +106,14 @@ bool CPlayListPlayer::OnMessage(CGUIMessage &message)
     {
       if (m_iCurrentPlayList != Id::TYPE_NONE && m_bPlaybackStarted)
       {
-        CGUIMessage msg(GUI_MSG_PLAYLISTPLAYER_STOPPED, 0, 0, static_cast<int>(m_iCurrentPlayList),
-                        m_iCurrentSong);
-        CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(msg);
+        // The application has handled this already and may have opened an item that isn't from the
+        // playlist, which the message would stop
+        if (!CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->IsPlaying())
+        {
+          CGUIMessage msg(GUI_MSG_PLAYLISTPLAYER_STOPPED, 0, 0,
+                          static_cast<int>(m_iCurrentPlayList), m_iCurrentSong);
+          CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(msg);
+        }
         Reset();
         m_iCurrentPlayList = Id::TYPE_NONE;
         return true;
