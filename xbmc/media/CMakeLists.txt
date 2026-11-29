@@ -17,6 +17,7 @@ set(HEADERS ChapterDetails.h
             MediaLockState.h
             MediaSection.h
             MediaStreams.h
-            MediaType.h)
+            MediaType.h
+            ScrubPreviews.h)
 
 core_add_library(media)
