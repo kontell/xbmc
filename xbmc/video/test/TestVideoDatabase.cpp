@@ -65,6 +65,51 @@
 
 namespace
 {
+namespace LIBRARY = ANNOUNCEMENT::EVENT::LIBRARY;
+
+// Keeps the announcements of a removal, to be counted
+class CRemovalAnnouncements : public CQueuedAnnouncements
+{
+public:
+  long Removals() const { return std::ranges::count_if(m_announcementQueue, IsRemoval); }
+
+  long RemovalsInTransaction() const
+  {
+    return std::ranges::count_if(m_announcementQueue,
+                                 [](const ANNOUNCEMENT::Announcement& announcement)
+                                 {
+                                   const auto* removal{Event<LIBRARY::Remove>(announcement)};
+                                   return removal && removal->transaction;
+                                 });
+  }
+
+  long Refreshes() const { return std::ranges::count_if(m_announcementQueue, IsRefresh); }
+
+  long RemovalsBeforeRefresh() const
+  {
+    const auto refresh{std::ranges::find_if(m_announcementQueue, IsRefresh)};
+    return std::count_if(m_announcementQueue.begin(), refresh, IsRemoval);
+  }
+
+private:
+  template<class EventType>
+  static const EventType* Event(const ANNOUNCEMENT::Announcement& announcement)
+  {
+    const auto* library{std::get_if<ANNOUNCEMENT::VideoLibraryEvent>(&announcement)};
+    return library ? std::get_if<EventType>(library) : nullptr;
+  }
+
+  static bool IsRemoval(const ANNOUNCEMENT::Announcement& announcement)
+  {
+    return Event<LIBRARY::Remove>(announcement) != nullptr;
+  }
+
+  static bool IsRefresh(const ANNOUNCEMENT::Announcement& announcement)
+  {
+    return Event<LIBRARY::Refresh>(announcement) != nullptr;
+  }
+};
+
 class TestVideoDatabase : public VideoDatabaseTestBase
 {
 protected:
@@ -1355,6 +1400,97 @@ TEST_F(TestVideoDatabase, APathBelowAFolderWhoseScraperIsNotInstalledHasNoScrape
   EXPECT_FALSE(m_db.GetScraperForPath("/movies/Foreign/Film/"));
   // Where no folder between has content, the source's scraper is found
   EXPECT_TRUE(m_db.GetScraperForPath("/movies/Other/Film/"));
+}
+
+TEST_F(TestVideoDatabase, RemoveContentForPathRemovesTheSetsItEmpties)
+{
+  const int removed{AddMovie("/media/movies/Removed (2010)/Removed (2010).mkv")};
+  const int alsoRemoved{AddMovie("/media/movies/Also Removed (2011)/Also Removed (2011).mkv")};
+  const int kept{AddMovie("/other/Kept (2012)/Kept (2012).mkv")};
+  ASSERT_GT(removed, 0);
+  ASSERT_GT(alsoRemoved, 0);
+  ASSERT_GT(kept, 0);
+  const int emptied{m_db.AddSet("Emptied")};
+  const int shared{m_db.AddSet("Shared")};
+  m_db.SetMovieSet(removed, emptied);
+  m_db.SetMovieSet(alsoRemoved, shared);
+  m_db.SetMovieSet(kept, shared);
+
+  m_db.RemoveContentForPath("/media/movies/");
+
+  EXPECT_EQ(0, m_db.GetSingleValueInt(
+                   m_db.PrepareSQL("SELECT COUNT(*) FROM sets WHERE idSet=%i", emptied)));
+  EXPECT_EQ(1, m_db.GetSingleValueInt(
+                   m_db.PrepareSQL("SELECT COUNT(*) FROM sets WHERE idSet=%i", shared)));
+}
+
+TEST_F(TestVideoDatabase, RemoveContentForPathAnnouncesItsRemovalsAsOneTransaction)
+{
+  ASSERT_GT(AddMovie("/media/movies/One (2010)/One (2010).mkv"), 0);
+  ASSERT_GT(AddMovie("/media/movies/Two (2011)/Two (2011).mkv"), 0);
+  const int idShow{AddTvShow("/media/shows/Show/")};
+  ASSERT_GT(idShow, 0);
+  ASSERT_GT(AddEpisode(idShow, "/media/shows/Show/S01E01.mkv", 1), 0);
+  ASSERT_GT(AddEpisode(idShow, "/media/shows/Show/S01E02.mkv", 2), 0);
+
+  const auto announcements{std::make_shared<CRemovalAnnouncements>()};
+  const CScopedAnnouncementManager announcementManager{announcements};
+
+  m_db.RemoveContentForPath("/media/");
+
+  EXPECT_EQ(5, announcements->Removals());
+  EXPECT_EQ(announcements->Removals(), announcements->RemovalsInTransaction());
+  EXPECT_EQ(1, announcements->Refreshes());
+}
+
+TEST_F(TestVideoDatabase, RemoveContentForPathRemovesAMultipathSourceAsOneTransaction)
+{
+  ASSERT_GT(AddMovie("/media/one/One (2010)/One (2010).mkv"), 0);
+  ASSERT_GT(AddMovie("/media/two/Two (2011)/Two (2011).mkv"), 0);
+
+  const auto announcements{std::make_shared<CRemovalAnnouncements>()};
+  const CScopedAnnouncementManager announcementManager{announcements};
+
+  m_db.RemoveContentForPath(XFILE::CMultiPathDirectory::ConstructMultiPath(
+      std::vector<std::string>{"/media/one/", "/media/two/"}));
+
+  EXPECT_EQ(2, announcements->RemovalsBeforeRefresh());
+  EXPECT_EQ(announcements->Removals(), announcements->RemovalsInTransaction());
+}
+
+TEST_F(TestVideoDatabase, RemoveContentForPathKeepsEverythingWhenAMovieCannotBeRemoved)
+{
+  const MovieWithVersion movie{AddMovieWithVersion({}, {})};
+  ASSERT_GT(movie.movieId, 0);
+  ASSERT_TRUE(m_db.ExecuteQuery(m_db.PrepareSQL(
+      "CREATE TRIGGER fail_version BEFORE DELETE ON videoversion WHEN old.idFile=%i "
+      "BEGIN SELECT RAISE(ABORT, 'version kept'); END",
+      movie.versionFileId)));
+
+  m_db.RemoveContentForPath("/movies/");
+
+  EXPECT_EQ(1, m_db.GetSingleValueInt(
+                   m_db.PrepareSQL("SELECT COUNT(*) FROM movie WHERE idMovie=%i", movie.movieId)));
+  EXPECT_EQ(2, m_db.GetSingleValueInt(m_db.PrepareSQL(
+                   "SELECT COUNT(*) FROM videoversion WHERE idMedia=%i", movie.movieId)));
+}
+
+TEST_F(TestVideoDatabase, RemoveContentForPathKeepsEverythingWhenAShowCannotBeRemoved)
+{
+  const int idShow{AddTvShow("/media/shows/Show/")};
+  ASSERT_GT(idShow, 0);
+  ASSERT_GT(AddEpisode(idShow, "/media/shows/Show/S01E01.mkv", 1), 0);
+  ASSERT_TRUE(m_db.ExecuteQuery(
+      m_db.PrepareSQL("CREATE TRIGGER fail_show BEFORE DELETE ON tvshow WHEN old.idShow=%i "
+                      "BEGIN SELECT RAISE(ABORT, 'show kept'); END",
+                      idShow)));
+
+  m_db.RemoveContentForPath("/media/shows/");
+
+  EXPECT_EQ(1, m_db.GetSingleValueInt(
+                   m_db.PrepareSQL("SELECT COUNT(*) FROM tvshow WHERE idShow=%i", idShow)));
+  EXPECT_EQ(1, m_db.GetSingleValueInt(
+                   m_db.PrepareSQL("SELECT COUNT(*) FROM episode WHERE idShow=%i", idShow)));
 }
 
 TEST_F(TestVideoDatabase, RemoveContentForPathRemovesDiscRips)
