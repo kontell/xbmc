@@ -5915,6 +5915,20 @@
           ],
           "default": null
         }
+      },
+      {
+        "name": "tag",
+        "schema": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/Array.String"
+            }
+          ],
+          "default": null
+        }
       }
     ],
     "returns": "string"
