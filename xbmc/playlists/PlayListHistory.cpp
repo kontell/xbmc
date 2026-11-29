@@ -306,9 +306,9 @@ CPlayListHistoryEntry CPlayListHistoryEntry::FromPlayList(const CPlayList& playl
   return entry;
 }
 
-void CPlayListHistory::Add(CPlayListHistoryEntry entry)
+void CPlayListHistory::Add(CPlayListHistoryEntry entry, int keep)
 {
-  if (entry.tracks.empty())
+  if (keep <= 0 || entry.tracks.empty())
     return;
 
   const auto added = std::make_shared<const CPlayListHistoryEntry>(std::move(entry));
@@ -320,8 +320,8 @@ void CPlayListHistory::Add(CPlayListHistoryEntry entry)
 
   std::erase_if(entries, [&added](const auto& older) { return older->HasTracksOf(*added); });
   entries.insert(entries.begin(), added);
-  if (entries.size() > MAX_ENTRIES)
-    entries.resize(MAX_ENTRIES);
+  if (entries.size() > static_cast<size_t>(keep))
+    entries.resize(keep);
   QueueSave();
 }
 
@@ -339,10 +339,29 @@ void CPlayListHistory::Flush()
   m_store->SaveChanges();
 }
 
+void CPlayListHistory::Trim(int keep)
+{
+  std::unique_lock lock(m_store->section);
+  const size_t size = static_cast<size_t>(std::max(0, keep));
+  if (m_store->entries.size() <= size)
+    return;
+
+  m_store->entries.resize(size);
+  QueueSave();
+}
+
 bool CPlayListHistory::HasEntries() const
 {
   std::unique_lock lock(m_store->section);
   return !m_store->entries.empty();
+}
+
+std::optional<CPlayListHistoryEntry> CPlayListHistory::Newest() const
+{
+  std::unique_lock lock(m_store->section);
+  if (m_store->entries.empty())
+    return std::nullopt;
+  return *m_store->entries.front();
 }
 
 std::vector<CPlayListHistoryEntry> CPlayListHistory::Entries() const
@@ -412,8 +431,6 @@ void CPlayListHistory::Store::Load()
                              { return newer->HasTracksOf(entry); }))
       entries.emplace_back(std::make_shared<const CPlayListHistoryEntry>(std::move(entry)));
   }
-  if (entries.size() > MAX_ENTRIES)
-    entries.resize(MAX_ENTRIES);
 }
 
 void CPlayListHistory::Store::SaveChanges()

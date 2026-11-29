@@ -93,6 +93,7 @@
 #ifdef HAS_PYTHON
 #include "interfaces/python/XBPython.h"
 #endif
+#include "application/ApplicationEnums.h"
 #include "media/LibraryQuery.h"
 #include "messaging/ApplicationMessenger.h"
 #include "messaging/ThreadMessage.h"
@@ -820,6 +821,11 @@ bool CApplication::Initialize()
   {
     UpdateLibraries();
     SetLoggingIn(false);
+
+    if (CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+            CSettings::SETTING_LOOKANDFEEL_STARTUPACTION) == STARTUP_ACTION_RESTORE_PLAYLIST)
+      CServiceBroker::GetAppMessenger()->PostMsg(TMSG_EXECUTE_BUILT_IN, -1, -1, nullptr,
+                                                 "Playlist.Restore(latest)");
   }
 
   m_slowTimer.StartZero();
@@ -1699,6 +1705,7 @@ bool CApplication::Stop(int exitCode)
   bool success = true;
 
   CLog::Log(LOGINFO, "Stopping player");
+  CServiceBroker::GetPlaylistPlayer().ForgetReplacedPlaylist();
   CServiceBroker::GetPlaylistPlayer().RecordMusicPlaylist();
   // the job manager that saves it is stopped below
   CServiceBroker::GetPlaylistPlayer().GetHistory().Flush();
@@ -2104,6 +2111,7 @@ void CApplication::PlaybackCleanup()
   {
     stackHelper->Clear();
     appPlayer->ResetPlayer();
+    CServiceBroker::GetPlaylistPlayer().RestoreReplacedPlaylist();
   }
 
   if (CServiceBroker::GetAppParams()->IsTestMode())
