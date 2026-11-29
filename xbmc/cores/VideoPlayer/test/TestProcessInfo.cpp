@@ -32,20 +32,19 @@ protected:
   float m_minTempo{};
 };
 
-TEST_F(TestProcessInfo, DefaultTempoRangeIsUnchanged)
+TEST_F(TestProcessInfo, DefaultTempoRangeIsThePlatforms)
 {
-  EXPECT_FALSE(m_processInfo->IsTempoAllowed(0.7f));
-  EXPECT_TRUE(m_processInfo->IsTempoAllowed(0.8f));
-  EXPECT_TRUE(m_processInfo->IsTempoAllowed(1.5f));
-  EXPECT_FALSE(m_processInfo->IsTempoAllowed(1.7f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(0.4f));
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(0.5f));
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(5.0f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(5.1f));
 }
 
 TEST_F(TestProcessInfo, MinTempoIsInclusive)
 {
-  m_advancedSettings->m_minTempo = 0.5f;
+  m_advancedSettings->m_minTempo = 0.8f;
 
-  EXPECT_TRUE(m_processInfo->IsTempoAllowed(0.5f));
-  EXPECT_TRUE(m_processInfo->IsTempoAllowed(0.6f));
-  EXPECT_FALSE(m_processInfo->IsTempoAllowed(0.4f));
-  EXPECT_FALSE(m_processInfo->IsTempoAllowed(1.7f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(0.7f));
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(0.8f));
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(5.0f));
 }
