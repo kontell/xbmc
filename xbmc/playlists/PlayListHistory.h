@@ -11,6 +11,7 @@
 #include "XBDateTime.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -108,8 +109,6 @@ public:
 class CPlayListHistory
 {
 public:
-  static constexpr int MAX_ENTRIES = 20;
-
   explicit CPlayListHistory(std::string folder = {});
   ~CPlayListHistory();
 
@@ -119,13 +118,21 @@ public:
   /*!
    * \brief Put an entry at the front of the history, in place of an older one of the same tracks,
    * unless it repeats the newest one. The history is saved in the background.
+   * \param entry The entry.
+   * \param keep How many entries to keep; with 0 the entry is not added.
    */
-  void Add(CPlayListHistoryEntry entry);
+  void Add(CPlayListHistoryEntry entry, int keep);
 
   /*! \brief Save what has not been saved in the background yet, or wait for that save. */
   void Flush();
 
+  /*! \brief Drop the oldest entries beyond the given number; 0 empties the history. */
+  void Trim(int keep);
+
   bool HasEntries() const;
+
+  /*! \brief The newest entry, if there is one. */
+  std::optional<CPlayListHistoryEntry> Newest() const;
 
   /*! \brief The entries, newest first. A copy: the history is written from other threads. */
   std::vector<CPlayListHistoryEntry> Entries() const;
