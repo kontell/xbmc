@@ -27,6 +27,12 @@ class CApplicationSettingsHandling : public ISettingCallback,
                                      public ISubSettings
 {
 public:
+  //! \brief Push the raster's shape and the interface's fill policy into the graphics context.
+  static void ApplyRasterSettings();
+
+  //! \brief Carry a moved raster to the layout by posting a skin reload.
+  static void ApplyRasterChange();
+
   /*!
    * \brief The "Perform on startup" choices. Restoring the last music playlist is one only while
    * the history of music playlists is on.

@@ -9,7 +9,7 @@
 #pragma once
 
 #include "JSONRPCUtils.h"
-#include "playlists/SmartPlayList.h"
+#include "media/LibraryQuery.h"
 #include "utils/JSONVariantParser.h"
 #include "utils/JSONVariantWriter.h"
 #include "utils/SortUtils.h"
@@ -17,8 +17,10 @@
 #include "utils/Variant.h"
 
 #include <cstdint>
+#include <set>
 #include <stdlib.h>
 #include <string.h>
+#include <string>
 #include <vector>
 
 class CDateTime;
@@ -65,6 +67,20 @@ namespace JSONRPC
     }
 
   protected:
+    //! Empty when the value is not an array.
+    static std::set<std::string> FieldNames(const CVariant& properties)
+    {
+      std::set<std::string> fields;
+      if (properties.isArray())
+      {
+        for (CVariant::const_iterator_array field = properties.begin_array();
+             field != properties.end_array(); ++field)
+          fields.insert(field->asString());
+      }
+
+      return fields;
+    }
+
     static void HandleLimits(const CVariant &parameterObject, CVariant &result, int size, int &start, int &end)
     {
       if (size < 0)
@@ -461,7 +477,8 @@ namespace JSONRPC
       else
         xspObj["rules"] = filter;
 
-      KODI::PLAYLIST::CSmartPlaylist playlist;
+      // Temporary: v14's filter on the library query; JSON-RPC v15 replaces this helper
+      KODI::MEDIA::CLibraryQuery playlist;
       return playlist.Load(xspObj) && playlist.SaveAsJson(xsp, false);
     }
   };

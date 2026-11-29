@@ -12,59 +12,16 @@
 #include "interfaces/generic/ILanguageInvoker.h"
 #include "threads/CriticalSection.h"
 
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <set>
-#include <utility>
+#include <string>
 #include <vector>
 
 class CLanguageInvokerThread;
-class CScriptInvocationManager;
-
-/*!
- * \brief RAII lease on the reusable language invoker slot.
- *
- * A claim keeps CScriptInvocationManager from handing the reusable invoker to
- * another script. ClaimReusableInvoker fills it with a parked interpreter and
- * the plugin handle that interpreter was created for. A claim that holds
- * nothing is attached by ExecuteAsync to the interpreter the caller's run
- * publishes, so the run that creates a reusable interpreter holds it the same
- * way a run that reuses one does. Dropping the claim - on scope exit, an early
- * return, or an exception - is what puts the interpreter back in circulation,
- * so a caller cannot leak the leased state by forgetting to clean up.
- */
-class CReusableInvokerClaim
-{
-public:
-  CReusableInvokerClaim() = default;
-  ~CReusableInvokerClaim() { Release(); }
-
-  CReusableInvokerClaim(CReusableInvokerClaim&& other) noexcept { *this = std::move(other); }
-  CReusableInvokerClaim& operator=(CReusableInvokerClaim&& other) noexcept;
-
-  CReusableInvokerClaim(const CReusableInvokerClaim&) = delete;
-  CReusableInvokerClaim& operator=(const CReusableInvokerClaim&) = delete;
-
-  //! \brief True while the claim holds an interpreter.
-  bool IsValid() const { return m_thread != nullptr; }
-
-  //! \brief The plugin handle the held interpreter serves, or -1.
-  int GetPluginHandle() const { return m_pluginHandle; }
-
-  //! \brief Drop the claim. Safe to call on an empty claim and more than once.
-  void Release();
-
-private:
-  friend class CScriptInvocationManager;
-  CReusableInvokerClaim(std::shared_ptr<CLanguageInvokerThread> thread, int pluginHandle)
-    : m_thread(std::move(thread)),
-      m_pluginHandle(pluginHandle)
-  {
-  }
-
-  std::shared_ptr<CLanguageInvokerThread> m_thread;
-  int m_pluginHandle{-1};
-};
 
 class CScriptInvocationManager
 {
@@ -80,29 +37,58 @@ public:
   bool HasLanguageInvoker(const std::string& script) const;
 
   /*!
-   * \brief Returns the invoker to run the given script with.
-   *
-   * \param script Path to the script to be executed
-   * \param claim (Optional) The caller's claim on the reusable invoker. One that
-   *        holds an interpreter resolves to that interpreter's invoker.
-   * \return The invoker to use, or a new one if nothing was claimed
+   * \brief The invoker to run \p script with: that of the thread claimed with \p pluginHandle if it
+   * can run the script again, without a handle that of a free thread kept for the script, else a
+   * new one. A thread taken for a run without a handle is free again once its run ends.
    */
-  std::shared_ptr<ILanguageInvoker> GetLanguageInvoker(
-      const std::string& script, const CReusableInvokerClaim* claim = nullptr);
+  std::shared_ptr<ILanguageInvoker> GetLanguageInvoker(const std::string& script,
+                                                       int pluginHandle = -1);
 
   /*!
-   * \brief Claim the reusable invoker for the given script, if there is one.
-   *
-   * A valid claim gives the caller exclusive use of a parked interpreter and the
-   * plugin handle it was created for. Hold it for as long as the script runs and
-   * pass it to ExecuteAsync; destroying it hands the invoker back. An empty claim
-   * means nothing was parked; passed to ExecuteAsync, it is attached to the
-   * interpreter that run publishes, if it publishes one.
-   *
-   * \param script Path to the script about to be executed
-   * \return The claim, empty if nothing reusable was available
+   * \brief Claims a thread that has run \p script and waits to run it again, so that no other run
+   * takes it until ReleasePluginHandle().
+   * \return the plugin handle the thread was first run with, which the script can have kept, or -1
+   * if no such thread is free, or if the caller stopped while it waited for one (see
+   * CScriptRunner::CAbandonWhen)
    */
-  CReusableInvokerClaim ClaimReusableInvoker(const std::string& script);
+  int GetReusablePluginHandle(const std::string& script);
+
+  /*!
+   * \brief Frees the thread claimed with \p pluginHandle for another run of its script.
+   */
+  void ReleasePluginHandle(int pluginHandle);
+
+  /*!
+   * \brief Ties the runs of a reusable plugin made for one purpose, such as the calls to a scraper
+   * for one show, to one kept thread, so that what the plugin keeps in memory from one run serves
+   * the next. A run started on a thread where a CScope for it lives is tied to the affinity (see
+   * GetReusablePluginHandle()); runs tied to no affinity leave the threads bound to one alone.
+   */
+  class CAffinity
+  {
+  public:
+    CAffinity();
+    ~CAffinity();
+    CAffinity(const CAffinity&) = delete;
+    CAffinity& operator=(const CAffinity&) = delete;
+
+    //! \brief While one lives on a thread, the plugin runs the thread starts are tied to the affinity
+    class CScope
+    {
+    public:
+      explicit CScope(const CAffinity& affinity);
+      ~CScope();
+      CScope(const CScope&) = delete;
+      CScope& operator=(const CScope&) = delete;
+
+    private:
+      const CAffinity* const m_previous;
+    };
+
+  private:
+    friend class CScriptInvocationManager;
+    const uint64_t m_id;
+  };
 
   /*!
    * \brief Executes the given script asynchronously in a separate thread.
@@ -110,20 +96,13 @@ public:
    * \param script Path to the script to be executed
    * \param addon (Optional) Addon to which the script belongs
    * \param arguments (Optional) List of arguments passed to the script
-   * \param reuseable (Optional) Whether the script's interpreter may be parked
-   *        for reuse afterwards
-   * \param pluginHandle (Optional) The plugin handle the script runs with
-   * \param claim (Optional) The caller's claim on the reusable invoker, see
-   *        ClaimReusableInvoker. Without one the call takes its own, held for
-   *        the hand-off.
    * \return -1 if an error occurred, otherwise the ID of the script
    */
   int ExecuteAsync(const std::string& script,
                    const ADDON::AddonPtr& addon = ADDON::AddonPtr(),
                    const std::vector<std::string>& arguments = std::vector<std::string>(),
                    bool reuseable = false,
-                   int pluginHandle = -1,
-                   CReusableInvokerClaim* claim = nullptr);
+                   int pluginHandle = -1);
   /*!
   * \brief Executes the given script asynchronously in a separate thread.
   *
@@ -131,11 +110,6 @@ public:
   * \param languageInvoker Language invoker to be used to execute the script
   * \param addon (Optional) Addon to which the script belongs
   * \param arguments (Optional) List of arguments passed to the script
-  * \param reuseable (Optional) Whether the script's interpreter may be parked
-  *        for reuse afterwards
-  * \param pluginHandle (Optional) The plugin handle the script runs with
-  * \param claim (Optional) The claim languageInvoker was resolved from, if any.
-  *        An empty claim is attached to the interpreter published for this run.
   * \return -1 if an error occurred, otherwise the ID of the script
   */
   int ExecuteAsync(const std::string& script,
@@ -143,8 +117,7 @@ public:
                    const ADDON::AddonPtr& addon = ADDON::AddonPtr(),
                    const std::vector<std::string>& arguments = std::vector<std::string>(),
                    bool reuseable = false,
-                   int pluginHandle = -1,
-                   CReusableInvokerClaim* claim = nullptr);
+                   int pluginHandle = -1);
 
   /*!
   * \brief Executes the given script synchronously.
@@ -182,7 +155,6 @@ public:
   * \param arguments (Optional) List of arguments passed to the script
   * \param timeout (Optional) Timeout (in milliseconds) for the script's execution
   * \param waitShutdown (Optional) Whether to wait when having to forcefully stop the script's execution or not.
-  * \param claim (Optional) The claim languageInvoker was resolved from, if any
   * \return -1 if an error occurred, 0 if the script terminated or ETIMEDOUT if the given timeout expired
   */
   int ExecuteSync(const std::string& script,
@@ -190,8 +162,7 @@ public:
                   const ADDON::AddonPtr& addon = ADDON::AddonPtr(),
                   const std::vector<std::string>& arguments = std::vector<std::string>(),
                   uint32_t timeoutMs = 0,
-                  bool waitShutdown = false,
-                  CReusableInvokerClaim* claim = nullptr);
+                  bool waitShutdown = false);
   bool Stop(int scriptId, bool wait = false);
   bool Stop(const std::string &scriptPath, bool wait = false);
 
@@ -213,6 +184,7 @@ public:
 
 protected:
   friend class CLanguageInvokerThread;
+  friend class TestScriptInvocationManager;
 
   void OnExecutionDone(int scriptId);
 
@@ -232,19 +204,47 @@ private:
   using LanguageInvocationHandlerMap = std::map<std::string, ILanguageInvocationHandler*>;
 
   LanguageInvokerThread getInvokerThread(int scriptId) const;
-  //! A new invoker from the handler registered for the script's extension.
-  //! Caller must hold m_critSection.
-  std::shared_ptr<ILanguageInvoker> CreateLanguageInvoker(const std::string& script) const;
-  //! True if the last reusable thread is spoken for and keeps the slot (see
-  //! CLanguageInvokerThread::IsSpokenFor()). Caller must hold m_critSection.
-  bool LastInvokerOccupied() const;
+
+  //! A thread kept to run its script again
+  struct ReusableThread
+  {
+    std::shared_ptr<CLanguageInvokerThread> thread;
+    std::string script;
+    //! The plugin handle it was first run with
+    int pluginHandle;
+    //! Whether a run has taken it
+    bool claimed;
+    //! The affinity it is bound to, or 0
+    uint64_t affinity{0};
+    //! When a run took it
+    std::chrono::steady_clock::time_point claimedAt{};
+    //! Whether the run that has it is of another affinity than its own
+    bool borrowed{false};
+  };
+
+  //! Lets the free threads kept for scripts other than \p script go, and forgets those that ended
+  void ReleaseReusableThreads(const std::string& script);
+
+  //! Frees the thread bound to an affinity that has gone
+  void ForgetAffinity(uint64_t affinity);
+
+  //! How long another run of its affinity may have a thread before a run stops waiting for it: runs
+  //! served by what the plugin kept take a few ms, and slower ones gain little from keeping to it
+  static constexpr std::chrono::milliseconds SLOW_RUN{100};
+  std::chrono::milliseconds m_slowRun{SLOW_RUN};
 
   LanguageInvocationHandlerMap m_invocationHandlers;
   LanguageInvokerThreadMap m_scripts;
-  std::shared_ptr<CLanguageInvokerThread> m_lastInvokerThread;
-  int m_lastPluginHandle = -1;
 
-  std::map<std::string, int> m_scriptPaths;
+  //! The most threads kept to run their script again. Runs alongside these have threads of their
+  //! own, which end with them.
+  static constexpr size_t MAX_REUSABLE_THREADS{4};
+  std::vector<ReusableThread> m_reusableThreads;
+
+  //! The runs of each script, which can have several at once
+  std::multimap<std::string, int> m_scriptPaths;
   int m_nextId = 0;
   mutable CCriticalSection m_critSection;
+  //! Told when a kept thread is released, or an affinity goes
+  std::condition_variable_any m_released;
 };

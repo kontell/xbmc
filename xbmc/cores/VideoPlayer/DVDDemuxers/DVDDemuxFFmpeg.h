@@ -114,6 +114,7 @@ public:
   std::string GetStreamCodecName(int iStreamId) override;
 
   bool IsStreaming() const override;
+  bool ReportsKeyFrames() const override { return true; }
 
   bool Aborted();
 
@@ -137,8 +138,12 @@ protected:
   TRANSPORT_STREAM_STATE TransportStreamVideoState();
   bool IsTransportStreamReady();
   void ResetVideoStreams();
+  void FlushInputSeek();
   AVDictionary* GetFFMpegOptionsFromInput();
   double ConvertTimestamp(int64_t pts, int den, int num);
+#ifdef HAVE_LIBBLURAY
+  void ConvertBlurayTimestamps(DemuxPacket* packet, const AVStream* stream);
+#endif
   //! The timestamp, in seconds, that ConvertTimestamp() takes off every packet
   double StartTime() const;
   bool IsProgramChange();
@@ -205,4 +210,8 @@ protected:
   bool m_seekToKeyFrame = false;
   double m_startTime = 0;
   std::vector<ChapterFFmpeg> m_chapters;
+#ifdef HAVE_LIBBLURAY
+  uint64_t m_blurayReadBase{0};
+  std::map<int, uint64_t> m_blurayReadPos;
+#endif
 };

@@ -65,6 +65,11 @@ namespace XBMCAddon
     static void makePendingCalls(const void* queueKey);
     static void clearPendingCalls(void* userData);
 
+    /*!
+     * \brief Drop every pending call and take no more, once scripts have stopped
+     */
+    static void clearAllPendingCalls();
+
     inline const void* queueKey() const { return m_queueKey; }
 
     virtual bool isStateOk(AddonClass* obj) =  0;

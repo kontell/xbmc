@@ -415,7 +415,7 @@
 	<include name="MusicSubmenuItems">
 		<content>
 			<item>
-				<label>$LOCALIZE[40807]</label>
+				<label>$LOCALIZE[40900]</label>
 				<onclick>Playlist.Restore</onclick>
 				<thumb>DefaultMusicPlaylistHistory.png</thumb>
 				<visible>Playlist.HasHistory</visible>

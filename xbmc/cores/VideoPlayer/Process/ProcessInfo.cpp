@@ -13,6 +13,7 @@
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
 
+#include <algorithm>
 #include <memory>
 #include <mutex>
 
@@ -764,15 +765,15 @@ float CProcessInfo::MaxTempoPlatform()
 
 bool CProcessInfo::IsTempoAllowed(float tempo)
 {
-  // the platform's range, capped by the maxtempo advanced setting
-  const float platformMax = MaxTempoPlatform();
-  const float settingMax = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_maxTempo;
-  const float maxTempo = settingMax < platformMax ? settingMax : platformMax;
+  // the platform's range, narrowed by the mintempo and maxtempo advanced settings
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
+  const float minTempo = std::max(MinTempoPlatform(), settings->m_minTempo);
+  const float maxTempo = std::min(MaxTempoPlatform(), settings->m_maxTempo);
 
   // both ends inclusive, with room for the float a 0.1 step lands on and nothing more: the audio
   // cannot follow a clock set outside them
   constexpr float rounding = 0.0005f;
-  return tempo >= MinTempoPlatform() - rounding && tempo <= maxTempo + rounding;
+  return tempo >= minTempo - rounding && tempo <= maxTempo + rounding;
 }
 
 unsigned int CProcessInfo::GetMaxPassthroughOffSyncDuration() const

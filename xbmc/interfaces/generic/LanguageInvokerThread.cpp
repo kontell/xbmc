@@ -9,10 +9,7 @@
 #include "LanguageInvokerThread.h"
 
 #include "ScriptInvocationManager.h"
-#include "commons/Exception.h"
-#include "utils/log.h"
 
-#include <exception>
 #include <utility>
 
 CLanguageInvokerThread::CLanguageInvokerThread(std::shared_ptr<ILanguageInvoker> invoker,
@@ -22,7 +19,7 @@ CLanguageInvokerThread::CLanguageInvokerThread(std::shared_ptr<ILanguageInvoker>
     CThread("LanguageInvoker"),
     m_invoker(std::move(invoker)),
     m_invocationManager(invocationManager),
-    m_mayReuse(reuseable)
+    m_reusable(reuseable)
 { }
 
 CLanguageInvokerThread::~CLanguageInvokerThread()
@@ -40,21 +37,12 @@ InvokerState CLanguageInvokerThread::GetState() const
 
 void CLanguageInvokerThread::Release()
 {
-  std::unique_lock<std::mutex> lck(m_mutex);
-  m_bStop = true;
+  {
+    // Under the lock the thread waits with, so that it can't be told between looking and waiting
+    std::unique_lock<std::mutex> lock(m_mutex);
+    m_bStop = true;
+  }
   m_condition.notify_one();
-}
-
-bool CLanguageInvokerThread::Claim()
-{
-  bool unclaimed = false;
-  return m_claimed.compare_exchange_strong(unclaimed, true);
-}
-
-void CLanguageInvokerThread::ReleaseClaim()
-{
-  // No wait predicate reads m_claimed, so dropping it needs no notify.
-  m_claimed = false;
 }
 
 bool CLanguageInvokerThread::execute(const std::string &script, const std::vector<std::string> &arguments)
@@ -62,26 +50,17 @@ bool CLanguageInvokerThread::execute(const std::string &script, const std::vecto
   if (m_invoker == NULL || script.empty())
     return false;
 
-  std::unique_lock<std::mutex> lck(m_mutex);
-
-  // Refuse once the loop has left (Done) or been asked to stop: a restart set
-  // here would be dropped by the loop or notify a condition nobody waits on, and
-  // the caller would wait on a script that never runs. Start a fresh thread.
-  if (m_phase == Phase::Done || m_bStop)
-    return false;
-
   m_script = script;
   m_args = arguments;
 
   if (CThread::IsRunning())
   {
-    m_phase = Phase::Queued;
+    std::unique_lock<std::mutex> lck(m_mutex);
+    m_restart = true;
     m_condition.notify_one();
-    return true;
   }
-
-  lck.unlock();
-  Create();
+  else
+    Create();
 
   //Todo wait until running
 
@@ -122,76 +101,26 @@ void CLanguageInvokerThread::OnStartup()
 
 void CLanguageInvokerThread::Process()
 {
-  std::unique_lock<std::mutex> lckdl(m_mutex);
   if (m_invoker == NULL)
-  {
-    m_phase = Phase::Done;
     return;
-  }
 
-  for (;;)
+  std::unique_lock<std::mutex> lckdl(m_mutex);
+  do
   {
-    m_phase = Phase::Running;
-    const std::string script = m_script;
-    const std::vector<std::string> args = m_args;
-    // Execute() talks to the GUI and to other invokers. Holding m_mutex across
-    // it deadlocks Home.xml load: a JobWorker in Release()/restart waits for
-    // this lock, the app thread waits for that job, and this script waits for
-    // the GUI.
+    // Here, as the next run starts, once the state of the last has been looked at below
+    m_invoker->Reset();
+    m_restart = false;
+    // Not held while the script runs, so that Release() doesn't wait for the run
     lckdl.unlock();
-    bool threw = false;
-    try
-    {
-      m_invoker->Execute(script, args);
-    }
-    catch (const XbmcCommons::Exception& e)
-    {
-      e.LogThrowMessage("Execute");
-      threw = true;
-    }
-    catch (const std::exception& e)
-    {
-      CLog::Log(LOGERROR, "{} - exception out of {}: {}", __FUNCTION__, script, e.what());
-      threw = true;
-    }
-    catch (...)
-    {
-      CLog::Log(LOGERROR, "{} - exception out of {}", __FUNCTION__, script);
-      threw = true;
-    }
+    m_invoker->Execute(m_script, m_args);
     lckdl.lock();
-    if (threw)
-    {
-      // Retire the thread without unwinding further, so OnExit() runs as on
-      // every other exit; the invoker only has to leave its state fit for it.
-      m_phase = Phase::Done;
-      lckdl.unlock();
-      m_invoker->onExecutionFailed();
-      return;
-    }
 
-    // This run's own outcome, read on this thread before any claimer can Reset()
-    // the invoker. Only a clean finish on a reuse-enabled thread parks; anything
-    // else retires it even with a claim still held, since the claim holder's
-    // wait ends on this thread reaching OnExit(), not the reverse.
-    const bool reusable = m_mayReuse && m_invoker->GetState() == InvokerStateScriptDone;
-    if (m_bStop || !reusable)
-    {
-      m_phase = Phase::Done;
-      break;
-    }
+    if (m_invoker->GetState() != InvokerStateScriptDone)
+      m_reusable = false;
 
-    // Park the idle interpreter and wait for the next script or a stop. A restart
-    // handed over during the run already set Queued; leave it for the predicate.
-    if (m_phase != Phase::Queued)
-      m_phase = Phase::Parked;
-    m_condition.wait(lckdl, [this] { return m_bStop || m_phase == Phase::Queued; });
-    if (m_bStop)
-    {
-      m_phase = Phase::Done;
-      break;
-    }
-  }
+    m_condition.wait(lckdl, [this] { return m_bStop || m_restart || !m_reusable; });
+
+  } while (m_reusable && !m_bStop);
 }
 
 void CLanguageInvokerThread::OnExit()
@@ -200,5 +129,14 @@ void CLanguageInvokerThread::OnExit()
     return;
 
   m_invoker->onExecutionDone();
+  m_invocationManager->OnExecutionDone(GetId());
+}
+
+void CLanguageInvokerThread::OnException()
+{
+  if (m_invoker == NULL)
+    return;
+
+  m_invoker->onExecutionFailed();
   m_invocationManager->OnExecutionDone(GetId());
 }

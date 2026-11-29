@@ -9,8 +9,8 @@
 #pragma once
 
 #include "XBDateTime.h"
-#include "threads/CriticalSection.h"
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -83,6 +83,9 @@ public:
    */
   std::pair<int, double> Start(bool fromTrackStart) const;
 
+  /*! \brief True when the other entry is of the same tracks in the same order. */
+  bool HasTracksOf(const CPlayListHistoryEntry& other) const;
+
   /*! \brief True when the other entry is this one captured again: same tracks, track and second. */
   bool IsRepeatOf(const CPlayListHistoryEntry& other) const;
 
@@ -100,22 +103,28 @@ public:
 };
 
 /*!
- * \brief The music playlists that were replaced, interrupted or stopped, newest first.
+ * \brief The music playlists that were replaced, interrupted or stopped, newest first, one entry
+ * for each list of tracks.
  */
 class CPlayListHistory
 {
 public:
   explicit CPlayListHistory(std::string folder = {});
+  ~CPlayListHistory();
 
-  /*! \brief Load the history kept in the given profile folder. */
+  /*! \brief Save what is left of the current history, and load the one in the given profile folder. */
   void ReInit(std::string folder);
 
   /*!
-   * \brief Put an entry at the front of the history, unless it repeats the newest one.
+   * \brief Put an entry at the front of the history, in place of an older one of the same tracks,
+   * unless it repeats the newest one. The history is saved in the background.
    * \param entry The entry.
    * \param keep How many entries to keep; with 0 the entry is not added.
    */
   void Add(CPlayListHistoryEntry entry, int keep);
+
+  /*! \brief Save what has not been saved in the background yet, or wait for that save. */
+  void Flush();
 
   /*! \brief Drop the oldest entries beyond the given number; 0 empties the history. */
   void Trim(int keep);
@@ -129,12 +138,12 @@ public:
   std::vector<CPlayListHistoryEntry> Entries() const;
 
 private:
-  bool Load();
-  bool Save() const;
+  struct Store;
 
-  mutable CCriticalSection m_section;
-  std::string m_file;
-  std::vector<CPlayListHistoryEntry> m_entries;
+  void QueueSave();
+
+  // Shared with the background saves
+  std::shared_ptr<Store> m_store;
 };
 
 } // namespace KODI::PLAYLIST

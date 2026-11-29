@@ -138,9 +138,9 @@ dependent_option(ENABLE_INTERNAL_MARIADBCLIENT "Enable internal mariadb-c-connec
 dependent_option(ENABLE_INTERNAL_NLOHMANNJSON "Enable internal nlohmannjson?")
 dependent_option(ENABLE_INTERNAL_SWIG "Enable internal swig?")
 dependent_option(ENABLE_INTERNAL_UDFREAD "Enable internal libudfread?")
-dependent_option(ENABLE_INTERNAL_XSLT "Enable internal libxslt?")
 dependent_option(ENABLE_INTERNAL_ZSTD "Enable internal Zstandard?")
 dependent_option(ENABLE_INTERNAL_FRIBIDI "Enable internal fribidi?")
+dependent_option(ENABLE_INTERNAL_LIBXML2 "Enable internal libxml2?")
 
 # If ENABLE_INTERNAL_FMT is ON, we force ENABLE_INTERNAL_SPDLOG ON as it has a hard
 # dependency on fmt
@@ -296,7 +296,6 @@ set(optional_deps Alsa>=1.0.27
                   Sndio
                   UDEV
                   Udfread
-                  XSLT
                   ${PLATFORM_OPTIONAL_DEPS})
 
 # Remove excluded platform specific optional_deps
@@ -621,6 +620,13 @@ if(HOST_CAN_EXECUTE_TARGET AND ENABLE_TESTING)
   # Enable unit-test related targets
   enable_testing()
   gtest_add_tests(${APP_NAME_LC}-test "" ${test_sources})
+  # Windows permits concurrent servers to bind the listening port these tests share.
+  get_property(tcp_server_tests DIRECTORY PROPERTY TESTS)
+  list(FILTER tcp_server_tests INCLUDE REGEX "^TestTCPServer\\.")
+  if(tcp_server_tests)
+    set_tests_properties(${tcp_server_tests} PROPERTIES RESOURCE_LOCK tcp_server_port)
+  endif()
+  unset(tcp_server_tests)
   find_program(TEST_DPKG_DEB_EXECUTABLE NAMES dpkg-deb)
   find_program(TEST_RSYNC_EXECUTABLE NAMES rsync)
   if(TEST_DPKG_DEB_EXECUTABLE AND TEST_RSYNC_EXECUTABLE)

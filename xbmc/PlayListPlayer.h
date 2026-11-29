@@ -22,7 +22,10 @@ class CAction;
 class CFileItem; typedef std::shared_ptr<CFileItem> CFileItemPtr;
 class CFileItemList;
 
-class CVariant;
+namespace ANNOUNCEMENT::EVENT::PLAYLIST
+{
+struct PropertiesChanged;
+}
 
 namespace KODI::PLAYLIST
 {
@@ -221,8 +224,7 @@ protected:
   void ReShuffle(Id playlistId, int iPosition);
 
   void AnnouncePropertyChanged(Id playlistId,
-                               const std::string& strProperty,
-                               const CVariant& value);
+                               const ANNOUNCEMENT::EVENT::PLAYLIST::PropertiesChanged& changed);
 
   /*! \brief Record the music playlist where something else is about to replace it, and keep it
    for RestoreReplacedPlaylist() if it was still playing.

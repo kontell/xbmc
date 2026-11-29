@@ -77,6 +77,7 @@ public:
 
   bool IsStalled() const override { return m_stalled;  }
   bool IsPassthrough() const override;
+  void OnPlaybackStart() override { m_playbackStart = true; }
 
 protected:
 
@@ -133,6 +134,11 @@ protected:
   //! "Sync playback to display", as it was when the stream was opened
   std::atomic<bool> m_displayClock{false};
   int m_prevsynctype;
+
+  bool m_holdPending{false};
+  double m_holdDelivered{0.0};
+  //! Set by the player thread, taken by this one at the first frame of the playback
+  std::atomic<bool> m_playbackStart{false};
 
   bool   m_prevskipped;
   double m_maxspeedadjust;

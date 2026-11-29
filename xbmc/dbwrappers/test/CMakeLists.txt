@@ -1,4 +1,5 @@
 set(SOURCES TestLibraryIds.cpp
+            TestMysqlDataset.cpp
             TestSqliteDatabase.cpp
             TestVPrepare.cpp)
 

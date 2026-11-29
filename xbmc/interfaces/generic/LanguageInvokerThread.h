@@ -12,7 +12,7 @@
 #include "threads/Thread.h"
 
 #include <atomic>
-#include <mutex>
+#include <chrono>
 #include <string>
 #include <vector>
 
@@ -28,55 +28,27 @@ public:
 
   virtual InvokerState GetState() const;
 
+  const std::string& GetScript() const { return m_script; }
   std::shared_ptr<ILanguageInvoker> GetInvoker() const { return m_invoker; }
-
   bool Reuseable(const std::string& script) const
   {
-    // Parked is reached only after a run the thread is allowed to reuse ended
-    // cleanly, so it already means "an idle interpreter is waiting". A claim is
-    // the reservation; a would-be new claimer may only take an unclaimed one.
-    std::unique_lock<std::mutex> lck(m_mutex);
-    return m_phase == Phase::Parked && !m_claimed && !m_bStop && m_script == script;
-  }
-
-  /*!
-   * \brief Try to take the claim on this thread.
-   *
-   * A claim marks the thread as spoken for from the moment it is handed out
-   * until its owner drops it, which is what covers the gap between Reset() and
-   * the script actually running. Only one claim can be held at a time.
-   *
-   * \return True if the claim was taken, false if somebody else already holds it
-   */
-  bool Claim();
-
-  //! \brief Drop the claim taken by Claim().
-  void ReleaseClaim();
-
-  bool IsClaimed() const { return m_claimed; }
-
-  //! \brief True once the Process() loop has left and will accept no more work.
-  bool IsProcessDone() const
-  {
-    std::unique_lock<std::mutex> lck(m_mutex);
-    return m_phase == Phase::Done;
-  }
-
-  /*!
-   * \brief True while this thread must keep the reusable slot.
-   *
-   * A claim reserves the thread whatever it is doing, and a thread handed a
-   * script it has not started yet (Starting, Queued) would drop that script if
-   * released. A running script is not lost: after Release() the thread finishes
-   * it and exits, so a newer reusable run can take the slot.
-   */
-  bool IsSpokenFor() const
-  {
-    std::unique_lock<std::mutex> lck(m_mutex);
-    return m_claimed || m_phase == Phase::Starting || m_phase == Phase::Queued;
-  }
-
+    // Not while a run given to it is yet to start, as its last run's state is still to be reset
+    return !m_bStop && !m_restart && m_reusable && GetState() == InvokerStateScriptDone &&
+           m_script == script;
+  };
   virtual void Release();
+  //! Whether a run given to it is yet to start
+  bool RunPending() const { return m_restart; }
+
+  /*!
+   * \brief Wait for the thread to end.
+   * \param timeout How long to wait at most.
+   * \return True if the thread is not running.
+   */
+  bool WaitForExit(std::chrono::milliseconds timeout)
+  {
+    return CThread::Join(timeout) || !CThread::IsRunning();
+  }
 
 protected:
   bool execute(const std::string &script, const std::vector<std::string> &arguments) override;
@@ -85,32 +57,17 @@ protected:
   void OnStartup() override;
   void Process() override;
   void OnExit() override;
+  void OnException() override;
 
 private:
-  //! \brief The thread's lifecycle, guarded by m_mutex.
-  enum class Phase
-  {
-    Starting,  //!< created and published, the loop has not taken a script yet
-    Queued,    //!< execute() has handed the running loop a new script to take
-    Running,   //!< the loop is inside the invoker's Execute()
-    Parked,    //!< a reusable run finished; idle and available for reuse
-    Done,      //!< the loop has left and accepts no more work
-  };
-
   std::shared_ptr<ILanguageInvoker> m_invoker;
   CScriptInvocationManager *m_invocationManager;
   std::string m_script;
   std::vector<std::string> m_args;
 
-  //! Guards m_script, m_args and m_phase. Taken while m_critSection is held
-  //! (CScriptInvocationManager -> Reuseable()/Release()); never the other way
-  //! round. CThread::m_bStop is atomic; it is written under this lock only to
-  //! pair with m_condition.
-  mutable std::mutex m_mutex;
+  std::mutex m_mutex;
   std::condition_variable m_condition;
-  Phase m_phase = Phase::Starting;
-  //! Whether this thread may be parked for reuse at all; a one-shot or service
-  //! invoker is created with this false and always retires after its run.
-  const bool m_mayReuse;
-  std::atomic<bool> m_claimed{false};
+  std::atomic<bool> m_restart{false};
+  //! Read by the manager as its last run ends
+  std::atomic<bool> m_reusable{false};
 };

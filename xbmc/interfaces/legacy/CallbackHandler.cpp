@@ -42,6 +42,7 @@ namespace XBMCAddon
 
   static CCriticalSection critSection;
   static CallbackQueues g_callQueues;
+  static bool g_callQueueClosed = false;
 
   RetardedAsyncCallbackHandler::RetardedAsyncCallbackHandler(const void* queueKey)
     : m_queueKey(queueKey)
@@ -53,6 +54,12 @@ namespace XBMCAddon
   {
     XBMC_TRACE;
     std::unique_lock lock(critSection);
+    if (g_callQueueClosed)
+    {
+      // Nothing runs callbacks any more, so let the callback go
+      AddonClass::Ref<Callback> discard(cb);
+      return;
+    }
     g_callQueues[m_queueKey].emplace_back(new AsyncCallbackMessage(cb, this));
   }
 
@@ -132,6 +139,19 @@ namespace XBMCAddon
     }
     if (queue != g_callQueues.end() && queue->second.empty())
       g_callQueues.erase(queue);
+  }
+
+  void RetardedAsyncCallbackHandler::clearAllPendingCalls()
+  {
+    XBMC_TRACE;
+    CallbackQueues pending;
+    {
+      std::unique_lock lock(critSection);
+      g_callQueueClosed = true;
+      pending.swap(g_callQueues);
+    }
+    // Released here, outside the lock: releasing a message can release its
+    // callback and handler.
   }
 
   void RetardedAsyncCallbackHandler::clearPendingCalls(void* userData)

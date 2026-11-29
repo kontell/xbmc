@@ -40,34 +40,26 @@ protected:
     if (script == nullptr || addon == nullptr)
       return false;
 
-    // Hold the reusable interpreter for as long as this handle is live: a parked
-    // one claimed here, or the one this run publishes, which ExecuteAsync
-    // attaches to the claim. Destroying the claim - here or on any early return
-    // - is what hands it back, so a concurrent listing cannot claim the
-    // interpreter and reuse this handle before RemoveScriptHandle() below.
-    CReusableInvokerClaim claim =
-        CScriptInvocationManager::GetInstance().ClaimReusableInvoker(addon->LibPath());
-
-    // reuse the claimed script handle or get a new one if necessary
-    HandleType handle;
-    if (claim.IsValid() && claim.GetPluginHandle() >= 0)
+    // reuse an existing script handle or get a new one if necessary
+    int handle = CScriptInvocationManager::GetInstance().GetReusablePluginHandle(addon->LibPath());
+    // a caller that has stopped, before or while it waited for a thread, starts no run
+    if (CAbandonWhen::IsSet())
     {
-      handle = claim.GetPluginHandle();
-      ReuseScriptHandle(handle, script);
+      CScriptInvocationManager::GetInstance().ReleasePluginHandle(handle);
+      return false;
     }
-    else
-    {
-      // Either nothing was parked, or the interpreter was left by a handle-less
-      // run and carries no handle for this listing's callbacks. A new handle
-      // serves both: ExecuteAsync binds it to the interpreter the claim holds.
+    if (handle < 0)
       handle = GetNewScriptHandle(script);
-    }
+    else
+      ReuseScriptHandle(handle, script);
 
     // run the script
-    auto result = CScriptRunner::RunScript(addon, url, handle, resume, &claim, quietTime);
+    auto result = CScriptRunner::RunScript(addon, url, handle, resume, quietTime);
 
-    // remove the script handle if necessary
+    // remove the script handle, so that a run no longer waited for reaches nothing as it ends
     RemoveScriptHandle(handle);
+    // then let another run take its thread once its run has ended, which will reuse the handle
+    CScriptInvocationManager::GetInstance().ReleasePluginHandle(handle);
 
     return result;
   }

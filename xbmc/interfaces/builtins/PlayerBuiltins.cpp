@@ -86,7 +86,7 @@ static int RestorePlaylist(const std::vector<std::string>& params)
   {
     // The dialog form says why nothing is listed; 'latest', which runs at startup, stays silent.
     if (!latest)
-      MESSAGING::HELPERS::ShowOKDialogText(CVariant{40807}, CVariant{40808});
+      MESSAGING::HELPERS::ShowOKDialogText(CVariant{40900}, CVariant{40901});
     return 0;
   }
 
@@ -111,7 +111,7 @@ static int RestorePlaylist(const std::vector<std::string>& params)
     }
 
     dialog->Reset();
-    dialog->SetHeading(CVariant{40807});
+    dialog->SetHeading(CVariant{40900});
     dialog->SetUseDetails(true);
     dialog->SetItems(items);
     dialog->Open();

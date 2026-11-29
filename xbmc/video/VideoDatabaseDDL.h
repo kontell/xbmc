@@ -31,6 +31,8 @@ public:
    */
   static void CreateAnalytics(CDatabase& db);
 
+  static void CreateContentGeometryTable(CDatabase& db);
+
   /*!
    * \brief Create the indexes SQLite needs for case-insensitive name lookups
    * \param[in] db the database, an SQLite one

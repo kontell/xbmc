@@ -87,10 +87,9 @@ void ILanguageInvoker::onExecutionFinalized()
 
 void ILanguageInvoker::setState(InvokerState state)
 {
-  InvokerState current = m_state;
-  do
+  // Only ever forward, though the thread stopping a script can set its state as the script ends
+  InvokerState previous{m_state.load()};
+  while (state > previous && !m_state.compare_exchange_weak(previous, state))
   {
-    if (state <= current)
-      return;
-  } while (!m_state.compare_exchange_weak(current, state));
+  }
 }

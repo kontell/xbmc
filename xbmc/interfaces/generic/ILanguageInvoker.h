@@ -71,8 +71,7 @@ protected:
 
 private:
   int m_id = -1;
-  // Advanced from more than one thread (the invoker's, and the caller's in
-  // stop()) and read from others: atomic, and setState() never moves it back.
+  //! Set by the thread running the script, and read by others as it runs
   std::atomic<InvokerState> m_state{InvokerStateUninitialized};
   ILanguageInvocationHandler *m_invocationHandler;
 };

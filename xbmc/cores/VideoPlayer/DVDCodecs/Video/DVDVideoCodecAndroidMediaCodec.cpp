@@ -475,7 +475,7 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
       {
         m_bitstream = std::make_unique<CBitstreamConverter>();
         if (!m_bitstream->Open(m_hints.codec, m_hints.extradata.GetData(),
-                               m_hints.extradata.GetSize(), true))
+                               m_hints.extradata.GetSize()))
         {
           m_bitstream.reset();
         }
@@ -601,7 +601,7 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
       {
         m_bitstream = std::make_unique<CBitstreamConverter>();
         if (!m_bitstream->Open(m_hints.codec, m_hints.extradata.GetData(),
-                               m_hints.extradata.GetSize(), true))
+                               m_hints.extradata.GetSize()))
         {
           m_bitstream.reset();
         }
@@ -929,7 +929,8 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
 
   if (m_codecname.starts_with("OMX.Nvidia"))
     m_invalidPTSValue = AV_NOPTS_VALUE;
-  else if (m_codecname.starts_with("OMX.MTK") || m_codecname.starts_with("c2.mtk"))
+  else if (m_codecname.starts_with("OMX.MTK") || m_codecname.starts_with("c2.mtk") ||
+           m_codecname.starts_with("OMX.MS."))
     m_invalidPTSValue = -1; //Use DTS
   else
     m_invalidPTSValue = 0;
@@ -1257,8 +1258,8 @@ void CDVDVideoCodecAndroidMediaCodec::Reset()
 
 bool CDVDVideoCodecAndroidMediaCodec::Reconfigure(CDVDStreamInfo &hints)
 {
-  if (m_hints.Equal(hints, CDVDStreamInfo::COMPARE_ALL &
-                               ~(CDVDStreamInfo::COMPARE_ID | CDVDStreamInfo::COMPARE_EXTRADATA)))
+  // The codec and the bitstream converter are set up with the SPS/PPS of the extradata
+  if (m_hints.Equal(hints, CDVDStreamInfo::COMPARE_ALL & ~CDVDStreamInfo::COMPARE_ID))
   {
     CLog::Log(LOGDEBUG, "CDVDVideoCodecAndroidMediaCodec::Reconfigure: true");
     m_hints = hints;

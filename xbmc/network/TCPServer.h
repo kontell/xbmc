@@ -45,14 +45,13 @@ namespace JSONRPC
     bool Download(const char *path, CVariant &result) override;
     int GetCapabilities() override;
 
-    void Announce(ANNOUNCEMENT::AnnouncementFlag flag,
-                  const std::string& sender,
-                  const std::string& message,
-                  const CVariant& data) override;
+    void OnAnnouncement(const ANNOUNCEMENT::Announcement& announcement) override;
 
   protected:
     void Process() override;
   private:
+    friend class TestTCPServer;
+
     CTCPServer(int port, bool nonlocal);
     bool Initialize();
     bool InitializeBlue();

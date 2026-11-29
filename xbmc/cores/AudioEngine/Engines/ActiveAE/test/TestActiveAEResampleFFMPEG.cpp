@@ -8,6 +8,7 @@
 
 #include "cores/AudioEngine/Engines/ActiveAE/ActiveAEResampleFFMPEG.h"
 
+#include <cstdint>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -21,53 +22,80 @@ using namespace ActiveAE;
 
 namespace
 {
-// a sink's period at 44.1 kHz, where 1/1.001 is 0.46 of a sample to compensate for each buffer
-constexpr int FRAMES = 464;
-constexpr int BUFFERS = 1000;
-// buffers taken before counting, so that the resampler's own delay is behind it
-constexpr int PRIMING = 100;
+SampleConfig StereoFloat(int sampleRate)
+{
+  return {AV_SAMPLE_FMT_FLT, AV_CH_LAYOUT_STEREO, 2, sampleRate, 32, 0};
+}
 
-// How many samples fewer than it takes the resampler gives back over the counted buffers
-double SamplesLeftOut(double ratio)
+/*!
+ * \brief Resample 384 kHz audio to 48 kHz in the chunk sizes given, as SameBoy
+ * hands it over
+ *
+ * \return The samples produced, or -1 if a call failed
+ */
+int Resample(const std::vector<int>& chunks, double ratio)
 {
   CActiveAEResampleFFMPEG resampler;
-  const SampleConfig config{AV_SAMPLE_FMT_FLTP, AV_CH_LAYOUT_STEREO, 2, 44100, 32, 0};
-  EXPECT_TRUE(
-      resampler.Init(config, config, false, false, 1.0, nullptr, AE_QUALITY_MID, true, 1.0f));
+  if (!resampler.Init(StereoFloat(48000), StereoFloat(384000), false, false, 1.0, nullptr,
+                      AE_QUALITY_MID, true, 1.0f))
+    return -1;
 
-  std::vector<float> left(FRAMES, 0.25f);
-  std::vector<float> right(FRAMES, -0.25f);
-  std::vector<float> outLeft(2 * FRAMES);
-  std::vector<float> outRight(2 * FRAMES);
-  uint8_t* src[] = {reinterpret_cast<uint8_t*>(left.data()),
-                    reinterpret_cast<uint8_t*>(right.data())};
-  uint8_t* dst[] = {reinterpret_cast<uint8_t*>(outLeft.data()),
-                    reinterpret_cast<uint8_t*>(outRight.data())};
+  std::vector<float> src(2 * 6400, 0.0f);
+  std::vector<float> dst(2 * 2048);
+  uint8_t* srcPlanes[] = {reinterpret_cast<uint8_t*>(src.data())};
+  uint8_t* dstPlanes[] = {reinterpret_cast<uint8_t*>(dst.data())};
 
-  int64_t leftOut = 0;
-  for (int i = 0; i < BUFFERS; ++i)
+  int produced = 0;
+  for (const int samples : chunks)
   {
-    const int got = resampler.Resample(dst, 2 * FRAMES, src, FRAMES, ratio);
-    EXPECT_GE(got, 0);
-    if (i >= PRIMING)
-      leftOut += FRAMES - got;
+    const int out = resampler.Resample(dstPlanes, 2048, srcPlanes, samples, ratio);
+    if (out < 0)
+      return -1;
+    produced += out;
   }
-  return static_cast<double>(leftOut);
+  return produced;
 }
 } // namespace
 
-TEST(TestActiveAEResampleFFMPEG, CompensationKeepsTheFractionOfASample)
+TEST(TestActiveAEResampleFFMPEG, CompensatesAcrossShortCalls)
 {
-  constexpr double counted = static_cast<double>(BUFFERS - PRIMING) * FRAMES;
+  // Ten seconds of 60 Hz frames, each handed over as a few samples and then
+  // the rest of the frame
+  std::vector<int> chunks;
+  for (int frame = 0; frame < 600; ++frame)
+  {
+    const int head = 1 + frame % 7;
+    chunks.push_back(head);
+    chunks.push_back(6400 - head);
+  }
 
-  // faster: 0.46 of a sample out of each buffer, which truncated to a whole sample was none
-  const double faster = 1.0 / 1.001;
-  EXPECT_NEAR(SamplesLeftOut(faster), counted * (1.0 - faster), 2.0);
+  for (const double ratio : {0.98, 1.02})
+  {
+    const int produced = Resample(chunks, ratio);
+    ASSERT_GE(produced, 0) << "a call failed at ratio " << ratio;
 
-  // slower: as much put in
-  const double slower = 1.0 / 0.999;
-  EXPECT_NEAR(SamplesLeftOut(slower), counted * (1.0 - slower), 2.0);
+    // Within what the resampler's filter holds back
+    EXPECT_NEAR(produced, 480000 * ratio, 64) << "ratio " << ratio;
+  }
+}
 
-  // and nothing at the ratio the stream came in at
-  EXPECT_NEAR(SamplesLeftOut(1.0), 0.0, 0.5);
+TEST(TestActiveAEResampleFFMPEG, CompensatesCallsTooShortForOutput)
+{
+  // Every call a few samples, each too few for a single output sample
+  std::vector<int> chunks;
+  int input = 0;
+  for (int call = 0; call < 100000; ++call)
+  {
+    chunks.push_back(1 + call % 7);
+    input += chunks.back();
+  }
+
+  for (const double ratio : {0.98, 1.02})
+  {
+    const int produced = Resample(chunks, ratio);
+    ASSERT_GE(produced, 0) << "a call failed at ratio " << ratio;
+
+    // Within what the resampler's filter holds back
+    EXPECT_NEAR(produced, input / 8.0 * ratio, 64) << "ratio " << ratio;
+  }
 }

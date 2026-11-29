@@ -161,6 +161,28 @@ protected:
   void RemapBuffer();
   double CalcResampleRatio(double error);
   std::chrono::milliseconds GetErrorInterval();
+  /*!
+   * \brief The speed of the clock while it runs forward, 1.0 otherwise.
+   *
+   * Converts between output time and media time. Audio is paused while the clock doesn't run
+   * forward.
+   */
+  double GetForwardClockSpeed() const;
+  /*!
+   * \brief A clock speed if the clock runs forward, 1.0 otherwise.
+   *
+   * \param clockSpeed the speed of the clock, negative while rewinding
+   * \return the speed to convert between output time and media time at
+   */
+  static double ForwardSpeed(double clockSpeed);
+  /*!
+   * \brief Resample ratio for audio to follow the clock.
+   *
+   * \param clockSpeed the speed of the clock, running forward
+   * \param correction how much slower than the clock audio has to play, negative to play faster
+   * \return the resample ratio, the inverse of the speed audio plays at
+   */
+  static double RatioForSpeed(double clockSpeed, double correction);
 
 public:
   unsigned int GetSpace() override;
@@ -173,6 +195,7 @@ public:
   double GetMaxDelay() override;
 
   void Pause() override;
+  void Hold() override;
   void Resume() override;
   void Drain(bool wait) override;
   bool IsDraining() override;
@@ -192,6 +215,7 @@ public:
 
   unsigned int GetSampleRate() const override ;
   enum AEDataFormat GetDataFormat() const override;
+  bool HasSinkFormatChanged() const override;
 
   double GetResampleRatio() override;
   void SetResampleRatio(double ratio) override;
@@ -261,6 +285,8 @@ protected:
   double m_settleRatio = 1.0; // the ratio that output was made at
   enum AVMatrixEncoding m_matrixEncoding;
   enum AVAudioServiceType m_audioServiceType;
+  //! Set by CActiveAE when it reinitialises the sink under this stream.
+  std::atomic<bool> m_sinkFormatChanged{false};
   bool m_forceResampler;
   IAEClockCallback *m_pClock;
   CSyncError m_syncError;

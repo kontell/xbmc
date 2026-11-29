@@ -5,9 +5,9 @@ DEPS = ../../Makefile.include Makefile ../../download-files.include
 
 # lib name, version
 LIBNAME=libffi
-VERSION=3.5.2
+VERSION=3.8.1
 ARCHIVE=$(LIBNAME)-$(VERSION).tar.gz
-SHA512=76974a84e3aee6bbd646a6da2e641825ae0b791ca6efdc479b2d4cbcd3ad607df59cffcf5031ad5bd30822961a8c6de164ac8ae379d1804acd388b1975cdbf4d
+SHA512=44370f8779765ac83161d927025c8178919ae30feffaad6cdd2b9f95fd8314ca96d2c75d23d102f4af06e55787ec25ebf3cf35cec6ea6881c16e526b27bec0dc
 include ../../download-files.include
 
 # configuration settings

@@ -61,7 +61,7 @@ void CVideoDatabaseDDL::CreateTables(CDatabase& db)
   CLog::Log(LOGINFO, "create settings table");
   db.ExecuteQuery(
       "CREATE TABLE settings ( idFile integer, Deinterlace bool,"
-      "ViewMode integer,ZoomAmount float, PixelRatio float, VerticalShift float, AudioStream "
+      "ViewMode integer, PixelRatio float, VerticalShift float, AudioStream "
       "integer, SubtitleStream integer,"
       "SubtitleDelay float, SubtitlesOn bool, Brightness float, Contrast float, Gamma float,"
       "VolumeAmplification float, AudioDelay float, ResumeTime integer,"
@@ -69,7 +69,8 @@ void CVideoDatabaseDDL::CreateTables(CDatabase& db)
       "ScalingMethod integer, DeinterlaceMode integer, StereoMode integer, StereoInvert bool, "
       "VideoStream integer,"
       "TonemapMethod integer, TonemapParam float, Orientation integer, CenterMixLevel integer, "
-      "Hue float, Saturation float)\n");
+      "Hue float, Saturation float,"
+      "DeclaredAspect float, DeclaredOn text, DetectedWhenDeclared float)\n");
 
   CLog::Log(LOGINFO, "create stacktimes table");
   db.ExecuteQuery("CREATE TABLE stacktimes (idFile integer, times text)\n");
@@ -204,6 +205,16 @@ void CVideoDatabaseDDL::CreateTables(CDatabase& db)
   db.ExecuteQuery(
       "CREATE TABLE videoversion (idFile INTEGER PRIMARY KEY, idMedia INTEGER, media_type "
       "TEXT, itemType INTEGER, idType INTEGER)");
+
+  CreateContentGeometryTable(db);
+}
+
+void CVideoDatabaseDDL::CreateContentGeometryTable(CDatabase& db)
+{
+  CLog::Log(LOGINFO, "create contentgeometry table");
+
+  db.ExecuteQuery("CREATE TABLE contentgeometry (idFile INTEGER PRIMARY KEY, aspects TEXT, "
+                  "algorithmVersion INTEGER, fileSize BIGINT, fileMTime BIGINT)");
 }
 
 void CVideoDatabaseDDL::CreateLinkIndex(CDatabase& db, const std::string& table)
@@ -311,10 +322,10 @@ void CVideoDatabaseDDL::CreateIndices(CDatabase& db)
 
 void CVideoDatabaseDDL::CreateNameLookupIndices(CDatabase& db)
 {
-  // AddActor() and AddToTable() find a name with a case-insensitive LIKE, which SQLite can answer
-  // from an index only when the index uses NOCASE. Without one, each cast member, studio and tag
-  // of every item scanned is a scan of the whole table.
-  for (const char* table : {"actor", "studio", "tag"})
+  // AddToTable() finds a name regardless of case, which SQLite can answer from an index only when
+  // the index uses NOCASE. Without one, each studio and tag of every item scanned is a scan of the
+  // whole table.
+  for (const char* table : {"studio", "tag"})
     db.ExecuteQuery(
         db.PrepareSQL("CREATE INDEX ix_%s_nocase ON %s (name COLLATE NOCASE)", table, table));
 }
@@ -391,6 +402,7 @@ void CVideoDatabaseDDL::CreateTriggers(CDatabase& db)
                   "DELETE FROM stacktimes WHERE idFile=old.idFile; "
                   "DELETE FROM streamdetails WHERE idFile=old.idFile; "
                   "DELETE FROM videoversion WHERE idFile=old.idFile; "
+                  "DELETE FROM contentgeometry WHERE idFile=old.idFile; "
                   "DELETE FROM art WHERE media_id=old.idFile AND media_type='videoversion'; "
                   "END");
   // The type of an extra other than a built-in one is the name of one extra, so goes with it
