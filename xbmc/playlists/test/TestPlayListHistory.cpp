@@ -8,8 +8,10 @@
 
 #include "FileItem.h"
 #include "FileItemList.h"
+#include "ServiceBroker.h"
 #include "filesystem/File.h"
 #include "filesystem/SpecialProtocol.h"
+#include "jobs/JobManager.h"
 #include "music/Album.h"
 #include "music/MusicDatabase.h"
 #include "music/tags/MusicInfoTag.h"
@@ -19,14 +21,18 @@
 #include "test/TestUtils.h"
 #include "utils/ItemProperties.h"
 #include "utils/URIUtils.h"
+#include "utils/XTimeUtils.h"
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 
 #include <gtest/gtest.h>
 
 using namespace KODI;
+using namespace std::chrono_literals;
 
 namespace
 {
@@ -88,6 +94,18 @@ PLAYLIST::CPlayListHistoryTrack SavedTrack(const std::string& path,
   track.startOffset = start;
   track.endOffset = end;
   return track;
+}
+
+// An entry of a list of its own for each number
+PLAYLIST::CPlayListHistoryEntry OfOneTrack(int number)
+{
+  PLAYLIST::CPlayListHistoryEntry entry;
+  PLAYLIST::CPlayListHistoryTrack track;
+  track.path = "/music/track" + std::to_string(number) + ".flac";
+  track.title = "Track";
+  entry.tracks.emplace_back(std::move(track));
+  entry.seconds = 10.0;
+  return entry;
 }
 
 class TestPlayListHistory : public ::testing::Test
@@ -220,6 +238,7 @@ TEST_F(TestPlayListHistory, AddKeepsThePlaylistAndPersistsIt)
   PLAYLIST::CPlayListHistory history(m_folder);
   history.Add(PLAYLIST::CPlayListHistoryEntry::FromPlayList(playlist, 1, 42.5, false));
   ASSERT_EQ(history.Entries().size(), 1u);
+  history.Flush();
 
   PLAYLIST::CPlayListHistory reloaded(m_folder);
   const std::vector<PLAYLIST::CPlayListHistoryEntry> entries = reloaded.Entries();
@@ -242,29 +261,97 @@ TEST_F(TestPlayListHistory, AddPutsTheNewestFirstAndSkipsARepeat)
   PLAYLIST::CPlayList playlist;
   playlist.Add(Item("/music/1.flac", "One", "Artist", "Album", 200));
   playlist.Add(Item("/music/2.flac", "Two", "Artist", "Album", 210));
+  PLAYLIST::CPlayList other;
+  other.Add(Item("/music/3.flac", "Three", "Artist", "Other", 220));
 
   PLAYLIST::CPlayListHistory history(m_folder);
   history.Add(PLAYLIST::CPlayListHistoryEntry::FromPlayList(playlist, 0, 10.0, false));
   history.Add(PLAYLIST::CPlayListHistoryEntry::FromPlayList(playlist, 0, 10.5, false));
   ASSERT_EQ(history.Entries().size(), 1u);
+  EXPECT_DOUBLE_EQ(history.Entries().front().seconds, 10.0);
 
-  history.Add(PLAYLIST::CPlayListHistoryEntry::FromPlayList(playlist, 1, 30.0, true));
+  history.Add(PLAYLIST::CPlayListHistoryEntry::FromPlayList(other, 0, 30.0, true));
   ASSERT_EQ(history.Entries().size(), 2u);
-  EXPECT_EQ(history.Entries().front().position, 1);
+  EXPECT_EQ(history.Entries().front().tracks.front().path, "/music/3.flac");
   EXPECT_TRUE(history.Entries().front().playedThrough);
+}
+
+TEST_F(TestPlayListHistory, AddReplacesAnOlderEntryOfTheSameTracks)
+{
+  PLAYLIST::CPlayList playlist;
+  playlist.Add(Item("/music/1.flac", "One", "Artist", "Album", 200));
+  playlist.Add(Item("/music/2.flac", "Two", "Artist", "Album", 210));
+  PLAYLIST::CPlayList reordered;
+  reordered.Add(Item("/music/2.flac", "Two", "Artist", "Album", 210));
+  reordered.Add(Item("/music/1.flac", "One", "Artist", "Album", 200));
+
+  PLAYLIST::CPlayListHistory history(m_folder);
+  history.Add(PLAYLIST::CPlayListHistoryEntry::FromPlayList(playlist, 0, 10.0, false));
+  history.Add(PLAYLIST::CPlayListHistoryEntry::FromPlayList(reordered, 0, 20.0, false));
+  history.Add(PLAYLIST::CPlayListHistoryEntry::FromPlayList(playlist, 1, 30.0, false));
+
+  const std::vector<PLAYLIST::CPlayListHistoryEntry> entries = history.Entries();
+  ASSERT_EQ(entries.size(), 2u);
+  EXPECT_EQ(entries[0].position, 1);
+  EXPECT_DOUBLE_EQ(entries[0].seconds, 30.0);
+  EXPECT_EQ(entries[1].tracks.front().path, "/music/2.flac");
+}
+
+TEST_F(TestPlayListHistory, LoadKeepsTheNewestOfTheEntriesWithTheSameTracks)
+{
+  XFILE::CFile file;
+  ASSERT_TRUE(file.OpenForWrite(m_file, true));
+  std::string xml{"<playlisthistory version=\"1\">"};
+  for (const auto& [seconds, path] :
+       {std::pair{30, "/music/1.flac"}, {20, "/music/2.flac"}, {10, "/music/1.flac"}})
+    xml += "<playlist position=\"0\" seconds=\"" + std::to_string(seconds) +
+           "\"><track><path>" + path + "</path></track></playlist>";
+  xml += "</playlisthistory>";
+  ASSERT_EQ(file.Write(xml.data(), xml.size()), static_cast<ssize_t>(xml.size()));
+  file.Close();
+
+  const PLAYLIST::CPlayListHistory history(m_folder);
+  const std::vector<PLAYLIST::CPlayListHistoryEntry> entries = history.Entries();
+  ASSERT_EQ(entries.size(), 2u);
+  EXPECT_DOUBLE_EQ(entries[0].seconds, 30.0);
+  EXPECT_DOUBLE_EQ(entries[1].seconds, 20.0);
 }
 
 TEST_F(TestPlayListHistory, AddTrimsToTheMaximum)
 {
-  PLAYLIST::CPlayList playlist;
-  playlist.Add(Item("/music/1.flac", "One", "Artist", "Album", 200));
-
   PLAYLIST::CPlayListHistory history(m_folder);
   for (int i = 0; i <= PLAYLIST::CPlayListHistory::MAX_ENTRIES; ++i)
-    history.Add(PLAYLIST::CPlayListHistoryEntry::FromPlayList(playlist, 0, 10.0 * i, false));
+    history.Add(OfOneTrack(i));
   EXPECT_EQ(history.Entries().size(), static_cast<size_t>(PLAYLIST::CPlayListHistory::MAX_ENTRIES));
-  EXPECT_DOUBLE_EQ(history.Entries().front().seconds,
-                   10.0 * PLAYLIST::CPlayListHistory::MAX_ENTRIES);
+  EXPECT_EQ(history.Entries().front().tracks.front().path,
+            OfOneTrack(PLAYLIST::CPlayListHistory::MAX_ENTRIES).tracks.front().path);
+}
+
+TEST_F(TestPlayListHistory, AddSavesInTheBackground)
+{
+  const auto previous{CServiceBroker::GetJobManager()};
+  CServiceBroker::RegisterJobManager(std::make_shared<CJobManager>());
+  {
+    PLAYLIST::CPlayListHistory history(m_folder);
+    history.Add(OfOneTrack(1));
+    for (int i = 0; i < 500 && !XFILE::CFile::Exists(m_file, false); ++i)
+      KODI::TIME::Sleep(10ms);
+    EXPECT_TRUE(XFILE::CFile::Exists(m_file, false));
+  }
+  CServiceBroker::GetJobManager()->CancelJobs();
+  CServiceBroker::RegisterJobManager(previous);
+}
+
+TEST_F(TestPlayListHistory, ReInitSavesWhatIsLeftToTheOldFolder)
+{
+  const std::string elsewhere{URIUtils::AddFileToFolder(m_folder, "elsewhere/")};
+  PLAYLIST::CPlayListHistory history(m_folder);
+  history.Add(OfOneTrack(1));
+  history.ReInit(elsewhere);
+  EXPECT_FALSE(history.HasEntries());
+
+  const PLAYLIST::CPlayListHistory reloaded(m_folder);
+  EXPECT_EQ(reloaded.Entries().size(), 1u);
 }
 
 TEST_F(TestPlayListHistoryLibrary, GetItemsQueuesTheLibrarySongForATrackThatHasOne)
@@ -313,16 +400,15 @@ TEST_F(TestPlayListHistoryLibrary, GetItemsQueuesTheLibrarySongForATrackThatHasO
 
 TEST_F(TestPlayListHistory, AddReplacesTheSavedHistory)
 {
-  PLAYLIST::CPlayList playlist;
-  playlist.Add(Item("/music/1.flac", "One", "Artist", "Album", 200));
-
   PLAYLIST::CPlayListHistory history(m_folder);
-  history.Add(PLAYLIST::CPlayListHistoryEntry::FromPlayList(playlist, 0, 10.0, false));
-  history.Add(PLAYLIST::CPlayListHistoryEntry::FromPlayList(playlist, 0, 20.0, false));
+  history.Add(OfOneTrack(1));
+  history.Flush();
+  history.Add(OfOneTrack(2));
+  history.Flush();
 
   PLAYLIST::CPlayListHistory reloaded(m_folder);
   ASSERT_EQ(reloaded.Entries().size(), 2u);
-  EXPECT_DOUBLE_EQ(reloaded.Entries().front().seconds, 20.0);
+  EXPECT_EQ(reloaded.Entries().front().tracks.front().path, OfOneTrack(2).tracks.front().path);
 }
 
 TEST_F(TestPlayListHistory, LoadReadsANewHistoryLeftBesideTheFile)
@@ -353,6 +439,7 @@ TEST_F(TestPlayListHistory, AddKeepsThePartOfTheFileEachCueSheetTrackPlays)
 
   PLAYLIST::CPlayListHistory history(m_folder);
   history.Add(PLAYLIST::CPlayListHistoryEntry::FromPlayList(playlist, 1, 12.0, false));
+  history.Flush();
 
   PLAYLIST::CPlayListHistory reloaded(m_folder);
   const std::vector<PLAYLIST::CPlayListHistoryEntry> entries = reloaded.Entries();
@@ -369,18 +456,14 @@ TEST_F(TestPlayListHistory, AddKeepsThePartOfTheFileEachCueSheetTrackPlays)
 
 TEST_F(TestPlayListHistory, AddFromTwoThreadsKeepsEveryEntry)
 {
-  PLAYLIST::CPlayList playlist;
-  playlist.Add(Item("/music/1.flac", "One", "Artist", "Album", 200));
-
   PLAYLIST::CPlayListHistory history(m_folder);
-  const auto add = [&](double from)
+  const auto add = [&](int from)
   {
     for (int i = 0; i < PLAYLIST::CPlayListHistory::MAX_ENTRIES / 2; ++i)
-      history.Add(
-          PLAYLIST::CPlayListHistoryEntry::FromPlayList(playlist, 0, from + 10.0 * i, false));
+      history.Add(OfOneTrack(from + i));
   };
-  std::thread other(add, 1000.0);
-  add(0.0);
+  std::thread other(add, 1000);
+  add(0);
   other.join();
 
   EXPECT_EQ(history.Entries().size(), static_cast<size_t>(PLAYLIST::CPlayListHistory::MAX_ENTRIES));
