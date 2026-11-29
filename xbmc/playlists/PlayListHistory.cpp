@@ -13,12 +13,14 @@
 #include "ServiceBroker.h"
 #include "URL.h"
 #include "filesystem/File.h"
+#include "jobs/JobManager.h"
 #include "music/MusicDatabase.h"
 #include "music/Song.h"
 #include "music/tags/MusicInfoTag.h"
 #include "playlists/PlayList.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
+#include "threads/CriticalSection.h"
 #include "utils/ArtTypes.h"
 #include "utils/FileUtils.h"
 #include "utils/ItemProperties.h"
@@ -138,13 +140,17 @@ std::pair<int, double> CPlayListHistoryEntry::Start(bool fromTrackStart) const
   return {Current(), seconds};
 }
 
+bool CPlayListHistoryEntry::HasTracksOf(const CPlayListHistoryEntry& other) const
+{
+  return std::ranges::equal(tracks, other.tracks,
+                            [](const auto& a, const auto& b)
+                            { return a.path == b.path && a.startOffset == b.startOffset; });
+}
+
 bool CPlayListHistoryEntry::IsRepeatOf(const CPlayListHistoryEntry& other) const
 {
   return position == other.position &&
-         std::abs(seconds - other.seconds) < REPEAT_TOLERANCE_SECONDS &&
-         std::ranges::equal(
-             tracks, other.tracks, [](const auto& a, const auto& b)
-             { return a.path == b.path && a.startOffset == b.startOffset; });
+         std::abs(seconds - other.seconds) < REPEAT_TOLERANCE_SECONDS && HasTracksOf(other);
 }
 
 void CPlayListHistoryEntry::GetItems(CFileItemList& items) const
@@ -218,18 +224,45 @@ void CPlayListHistoryEntry::GetItems(CFileItemList& items, CMusicDatabase* libra
   }
 }
 
-CPlayListHistory::CPlayListHistory(std::string folder)
+struct CPlayListHistory::Store
+{
+  using Entries = std::vector<std::shared_ptr<const CPlayListHistoryEntry>>;
+
+  void Load();
+  void SaveChanges();
+
+  // Held while the file is written. Taken before section, never while holding it.
+  CCriticalSection saveSection;
+
+  mutable CCriticalSection section;
+  std::string file;
+  Entries entries;
+  bool changed{false};
+
+private:
+  static bool Save(const std::string& file, const Entries& entries);
+};
+
+CPlayListHistory::CPlayListHistory(std::string folder) : m_store(std::make_shared<Store>())
 {
   ReInit(std::move(folder));
 }
 
+CPlayListHistory::~CPlayListHistory()
+{
+  Flush();
+}
+
 void CPlayListHistory::ReInit(std::string folder)
 {
-  std::unique_lock lock(m_section);
-  m_entries.clear();
-  m_file = folder.empty() ? "" : URIUtils::AddFileToFolder(folder, HISTORY_FILE);
-  if (!m_file.empty())
-    Load();
+  Flush();
+
+  std::unique_lock lock(m_store->section);
+  m_store->entries.clear();
+  m_store->changed = false;
+  m_store->file = folder.empty() ? "" : URIUtils::AddFileToFolder(folder, HISTORY_FILE);
+  if (!m_store->file.empty())
+    m_store->Load();
 }
 
 CPlayListHistoryEntry CPlayListHistoryEntry::FromPlayList(const CPlayList& playlist,
@@ -278,48 +311,75 @@ void CPlayListHistory::Add(CPlayListHistoryEntry entry)
   if (entry.tracks.empty())
     return;
 
-  std::unique_lock lock(m_section);
-  if (!m_entries.empty() && entry.IsRepeatOf(m_entries.front()))
+  const auto added = std::make_shared<const CPlayListHistoryEntry>(std::move(entry));
+
+  std::unique_lock lock(m_store->section);
+  Store::Entries& entries = m_store->entries;
+  if (!entries.empty() && added->IsRepeatOf(*entries.front()))
     return;
 
-  m_entries.insert(m_entries.begin(), std::move(entry));
-  if (m_entries.size() > MAX_ENTRIES)
-    m_entries.resize(MAX_ENTRIES);
-  Save();
+  std::erase_if(entries, [&added](const auto& older) { return older->HasTracksOf(*added); });
+  entries.insert(entries.begin(), added);
+  if (entries.size() > MAX_ENTRIES)
+    entries.resize(MAX_ENTRIES);
+  QueueSave();
+}
+
+void CPlayListHistory::QueueSave()
+{
+  m_store->changed = true;
+
+  // Without a job manager the next flush saves it, as it does when the job is cancelled
+  if (const auto jobManager = CServiceBroker::GetJobManager(); jobManager)
+    jobManager->Submit([store = m_store] { store->SaveChanges(); });
+}
+
+void CPlayListHistory::Flush()
+{
+  m_store->SaveChanges();
 }
 
 bool CPlayListHistory::HasEntries() const
 {
-  std::unique_lock lock(m_section);
-  return !m_entries.empty();
+  std::unique_lock lock(m_store->section);
+  return !m_store->entries.empty();
 }
 
 std::vector<CPlayListHistoryEntry> CPlayListHistory::Entries() const
 {
-  std::unique_lock lock(m_section);
-  return m_entries;
+  Store::Entries entries;
+  {
+    std::unique_lock lock(m_store->section);
+    entries = m_store->entries;
+  }
+
+  std::vector<CPlayListHistoryEntry> copies;
+  copies.reserve(entries.size());
+  for (const auto& entry : entries)
+    copies.emplace_back(*entry);
+  return copies;
 }
 
-bool CPlayListHistory::Load()
+void CPlayListHistory::Store::Load()
 {
   // A save cut short between removing the old history and renaming the new one leaves the new one.
-  std::string file = m_file;
-  if (!CFileUtils::Exists(file))
-    file = m_file + NEW_FILE_SUFFIX;
-  if (!CFileUtils::Exists(file))
-    return false;
+  std::string source = file;
+  if (!CFileUtils::Exists(source))
+    source = file + NEW_FILE_SUFFIX;
+  if (!CFileUtils::Exists(source))
+    return;
 
   CXBMCTinyXML2 doc;
-  if (!doc.LoadFile(file))
+  if (!doc.LoadFile(source))
   {
-    CLog::LogF(LOGERROR, "Unable to load {}", file);
-    return false;
+    CLog::LogF(LOGERROR, "Unable to load {}", source);
+    return;
   }
   const tinyxml2::XMLElement* root = doc.RootElement();
   if (!root || !StringUtils::EqualsNoCase(root->Value(), "playlisthistory"))
   {
-    CLog::LogF(LOGERROR, "{} is not a playlist history", file);
-    return false;
+    CLog::LogF(LOGERROR, "{} is not a playlist history", source);
+    return;
   }
 
   for (const tinyxml2::XMLElement* node = root->FirstChildElement("playlist"); node;
@@ -346,17 +406,36 @@ bool CPlayListHistory::Load()
       if (!track.path.empty())
         entry.tracks.emplace_back(std::move(track));
     }
-    if (!entry.tracks.empty())
-      m_entries.emplace_back(std::move(entry));
+    // A file from before there was one entry for each list of tracks can hold older ones of it
+    if (!entry.tracks.empty() &&
+        std::ranges::none_of(entries, [&entry](const auto& newer)
+                             { return newer->HasTracksOf(entry); }))
+      entries.emplace_back(std::make_shared<const CPlayListHistoryEntry>(std::move(entry)));
   }
-  if (m_entries.size() > MAX_ENTRIES)
-    m_entries.resize(MAX_ENTRIES);
-  return true;
+  if (entries.size() > MAX_ENTRIES)
+    entries.resize(MAX_ENTRIES);
 }
 
-bool CPlayListHistory::Save() const
+void CPlayListHistory::Store::SaveChanges()
 {
-  if (m_file.empty())
+  std::unique_lock saving(saveSection);
+
+  std::string target;
+  Entries current;
+  {
+    std::unique_lock lock(section);
+    if (!changed)
+      return;
+    changed = false;
+    target = file;
+    current = entries;
+  }
+  Save(target, current);
+}
+
+bool CPlayListHistory::Store::Save(const std::string& file, const Entries& entries)
+{
+  if (file.empty())
     return false;
 
   CXBMCTinyXML2 doc;
@@ -364,14 +443,14 @@ bool CPlayListHistory::Save() const
   root->SetAttribute("version", 1);
   doc.InsertEndChild(root);
 
-  for (const CPlayListHistoryEntry& entry : m_entries)
+  for (const auto& entry : entries)
   {
     tinyxml2::XMLElement* node = doc.NewElement("playlist");
-    node->SetAttribute("saved", entry.saved.GetAsDBDateTime().c_str());
-    node->SetAttribute("position", entry.position);
-    node->SetAttribute("seconds", StringUtils::Format("{:.3f}", entry.seconds).c_str());
-    node->SetAttribute("playedthrough", entry.playedThrough);
-    for (const CPlayListHistoryTrack& track : entry.tracks)
+    node->SetAttribute("saved", entry->saved.GetAsDBDateTime().c_str());
+    node->SetAttribute("position", entry->position);
+    node->SetAttribute("seconds", StringUtils::Format("{:.3f}", entry->seconds).c_str());
+    node->SetAttribute("playedthrough", entry->playedThrough);
+    for (const CPlayListHistoryTrack& track : entry->tracks)
     {
       tinyxml2::XMLElement* trackNode = doc.NewElement("track");
       XMLUtils::SetString(trackNode, "path", track.path);
@@ -398,17 +477,17 @@ bool CPlayListHistory::Save() const
 
   // Written beside the file and renamed, so a quit mid-write leaves the old history. Windows
   // will not rename over a file, so the old one goes first; Load() falls back to the new one.
-  const std::string temp = m_file + NEW_FILE_SUFFIX;
+  const std::string temp = file + NEW_FILE_SUFFIX;
   if (!doc.SaveFile(temp))
   {
-    CLog::LogF(LOGERROR, "Unable to save {}", m_file);
+    CLog::LogF(LOGERROR, "Unable to save {}", file);
     XFILE::CFile::Delete(temp);
     return false;
   }
-  XFILE::CFile::Delete(m_file);
-  if (!XFILE::CFile::Rename(temp, m_file))
+  XFILE::CFile::Delete(file);
+  if (!XFILE::CFile::Rename(temp, file))
   {
-    CLog::LogF(LOGERROR, "Unable to save {}", m_file);
+    CLog::LogF(LOGERROR, "Unable to save {}", file);
     return false;
   }
   return true;
