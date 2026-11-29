@@ -45,6 +45,8 @@ struct Play
   std::shared_ptr<const CFileItem> item;
   int speed{1};
   KODI::MEDIA::Streams streams{};
+  //! The tempo the player plays at.
+  std::optional<double> tempo{};
 };
 
 struct AVStart
@@ -53,6 +55,8 @@ struct AVStart
 
   std::shared_ptr<const CFileItem> item;
   KODI::MEDIA::Streams streams{};
+  //! The tempo the player plays at.
+  std::optional<double> tempo{};
 };
 
 struct AVChange
@@ -61,6 +65,8 @@ struct AVChange
 
   std::shared_ptr<const CFileItem> item;
   KODI::MEDIA::Streams streams{};
+  //! The tempo the player plays at.
+  std::optional<double> tempo{};
 };
 
 struct Pause
@@ -69,6 +75,8 @@ struct Pause
 
   std::shared_ptr<const CFileItem> item;
   KODI::MEDIA::Streams streams{};
+  //! The tempo the player plays at.
+  std::optional<double> tempo{};
 };
 
 struct Resume
@@ -77,6 +85,8 @@ struct Resume
 
   std::shared_ptr<const CFileItem> item;
   KODI::MEDIA::Streams streams{};
+  //! The tempo the player plays at.
+  std::optional<double> tempo{};
 };
 
 struct SpeedChanged
@@ -86,6 +96,8 @@ struct SpeedChanged
   std::shared_ptr<const CFileItem> item;
   int speed{1};
   KODI::MEDIA::Streams streams{};
+  //! The tempo the player plays at.
+  std::optional<double> tempo{};
 };
 
 struct Seek
@@ -97,6 +109,8 @@ struct Seek
   std::chrono::milliseconds time{0};
   std::chrono::milliseconds seekOffset{0};
   KODI::MEDIA::Streams streams{};
+  //! The tempo the player plays at.
+  std::optional<double> tempo{};
 };
 
 struct Stop

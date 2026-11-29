@@ -61,10 +61,12 @@ int PlaylistIdOf(const std::optional<KODI::PLAYLIST::Type>& list)
   return static_cast<int>(*list == KODI::PLAYLIST::Type::Video ? Id::TYPE_VIDEO : Id::TYPE_MUSIC);
 }
 
-CVariant SpeedAndPlayer(int speed, int playerId)
+CVariant SpeedAndPlayer(int speed, const std::optional<double>& tempo, int playerId)
 {
   CVariant data;
   data["player"]["speed"] = speed;
+  if (tempo)
+    data["player"]["tempo"] = *tempo;
   data["player"]["playerid"] = playerId;
   return data;
 }
@@ -134,17 +136,20 @@ std::optional<CVariant> DataOfEvent(const PlayerEvent& event)
   return std::visit(
       Overloaded{
           [](const Play& e) -> Data
-          { return SpeedAndPlayer(e.speed, PlayerIdOf(e.streams, e.item)); },
-          [](const AVStart& e) -> Data { return SpeedAndPlayer(1, PlayerIdOf(e.streams, e.item)); },
+          { return SpeedAndPlayer(e.speed, e.tempo, PlayerIdOf(e.streams, e.item)); },
+          [](const AVStart& e) -> Data
+          { return SpeedAndPlayer(1, e.tempo, PlayerIdOf(e.streams, e.item)); },
           [](const AVChange& e) -> Data
-          { return SpeedAndPlayer(1, PlayerIdOf(e.streams, e.item)); },
-          [](const Pause& e) -> Data { return SpeedAndPlayer(0, PlayerIdOf(e.streams, e.item)); },
-          [](const Resume& e) -> Data { return SpeedAndPlayer(1, PlayerIdOf(e.streams, e.item)); },
+          { return SpeedAndPlayer(1, e.tempo, PlayerIdOf(e.streams, e.item)); },
+          [](const Pause& e) -> Data
+          { return SpeedAndPlayer(0, e.tempo, PlayerIdOf(e.streams, e.item)); },
+          [](const Resume& e) -> Data
+          { return SpeedAndPlayer(1, e.tempo, PlayerIdOf(e.streams, e.item)); },
           [](const SpeedChanged& e) -> Data
-          { return SpeedAndPlayer(e.speed, PlayerIdOf(e.streams, e.item)); },
+          { return SpeedAndPlayer(e.speed, e.tempo, PlayerIdOf(e.streams, e.item)); },
           [](const Seek& e) -> Data
           {
-            CVariant data = SpeedAndPlayer(e.speed, PlayerIdOf(e.streams, e.item));
+            CVariant data = SpeedAndPlayer(e.speed, e.tempo, PlayerIdOf(e.streams, e.item));
             JSONRPC::CJSONUtils::MillisecondsToTimeObject(static_cast<int>(e.time.count()),
                                                           data["player"]["time"]);
             JSONRPC::CJSONUtils::MillisecondsToTimeObject(static_cast<int>(e.seekOffset.count()),
