@@ -255,6 +255,10 @@ public class SyncChannelJobService extends JobService
         TvUtil.scheduleTimedSyncingProgramsForChannel(mContext, channel.getChannelId(), !isSuggestions);
       }
 
+      List<Media> watchNext = json.getWatchNext();
+      if (watchNext != null)
+        TvUtil.syncWatchNext(mContext, watchNext, json.getRecordingsToResume());
+
       return true;
     }
   }
