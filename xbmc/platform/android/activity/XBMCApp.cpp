@@ -1032,12 +1032,11 @@ void CXBMCApp::PlayPendingItem()
   if (path.empty() && !isTimePast)
     return;
 
-  {
-    std::unique_lock lock(m_pendingItemMutex);
-    if (m_pendingItem != item)
-      return;
-    m_pendingItem.clear();
-  }
+  // Locked until the item is posted, or leaving Kodi in between would not stop it
+  std::unique_lock lock(m_pendingItemMutex);
+  if (m_pendingItem != item)
+    return;
+  m_pendingItem.clear();
 
   if (path.empty())
     CLog::Log(LOGERROR, "CXBMCApp::PlayPendingItem - Unable to play {}", item);
