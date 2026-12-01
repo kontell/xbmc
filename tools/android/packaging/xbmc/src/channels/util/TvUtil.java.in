@@ -372,6 +372,11 @@ public class TvUtil
 
   private static boolean hasBeenPlayed(WatchNextProgram current, ContentValues program)
   {
+    // The time of a next episode is that of the one before
+    if (program.getAsInteger(TvContractCompat.WatchNextPrograms.COLUMN_WATCH_NEXT_TYPE)
+            == TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT)
+      return false;
+
     return current.getLastEngagementTimeUtcMillis()
             < program.getAsLong(TvContractCompat.WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS)
             || current.getLastPlaybackPositionMillis()
