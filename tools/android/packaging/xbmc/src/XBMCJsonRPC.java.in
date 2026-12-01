@@ -142,7 +142,10 @@ public class XBMCJsonRPC
           "{ \"jsonrpc\": \"2.0\", \"method\": \"PVR.GetChannels\", \"params\": { \"channelgroupid\" : \"alltv\", \"properties\" : [\"locked\", \"clientid\", \"uniqueid\"] }, \"id\": \"1\" }";
 
   private String RETRIEVE_RECORDINGS =
-          "{ \"jsonrpc\": \"2.0\", \"method\": \"PVR.GetRecordings\", \"params\": { \"properties\" : [\"title\", \"showtitle\", \"season\", \"episode\", \"plot\", \"art\", \"runtime\", \"starttime\", \"file\", \"playcount\", \"radio\", \"isdeleted\", \"clientid\", \"channeluid\"], \"sort\": { \"method\": \"date\", \"order\": \"descending\" }, \"limits\": { \"end\": 100 } }, \"id\": \"1\" }";
+          "{ \"jsonrpc\": \"2.0\", \"method\": \"PVR.GetRecordings\", \"params\": { \"properties\" : [\"playcount\", \"radio\", \"isdeleted\", \"clientid\", \"channeluid\"], \"sort\": { \"method\": \"date\", \"order\": \"descending\" } }, \"id\": \"1\" }";
+
+  private String RETRIEVE_RECORDING_DETAILS =
+          "{ \"jsonrpc\": \"2.0\", \"method\": \"PVR.GetRecordingDetails\", \"params\": { \"recordingid\": %s, \"properties\" : [\"title\", \"showtitle\", \"season\", \"episode\", \"plot\", \"art\", \"runtime\", \"starttime\", \"file\"] }, \"id\": \"1\" }";
 
   private String GET_PVR_CLIENTS =
           "{ \"jsonrpc\": \"2.0\", \"method\": \"Addons.GetAddons\", \"params\": { \"type\" : \"kodi.pvrclient\", \"enabled\" : true }, \"id\": \"1\" }";
@@ -1538,14 +1541,19 @@ public class XBMCJsonRPC
     JsonArray recordings = rep.getAsJsonObject("result").getAsJsonArray("recordings");
     for (int i = 0; recordings != null && i < recordings.size() && medias.size() < MAX_ITEMS; ++i)
     {
-      JsonObject details = recordings.get(i).getAsJsonObject();
-      String channel = details.get("clientid").getAsString() + "_" + details.get("channeluid").getAsString();
-      if (details.get("radio").getAsBoolean() || details.get("isdeleted").getAsBoolean()
-              || details.get("playcount").getAsInt() > 0
+      JsonObject recording = recordings.get(i).getAsJsonObject();
+      String channel = recording.get("clientid").getAsString() + "_" + recording.get("channeluid").getAsString();
+      if (recording.get("radio").getAsBoolean() || recording.get("isdeleted").getAsBoolean()
+              || recording.get("playcount").getAsInt() > 0
               || (unlocked != null && !unlocked.contains(channel)))
         continue;
 
-      Media med = createRecordingFromJson(details);
+      rep = request_object(
+              String.format(RETRIEVE_RECORDING_DETAILS, recording.get("recordingid").getAsInt()));
+      if (rep == null || !rep.has("result"))
+        return null;
+
+      Media med = createRecordingFromJson(rep.getAsJsonObject("result").getAsJsonObject("recordingdetails"));
       if (med != null)
         medias.add(med);
     }
