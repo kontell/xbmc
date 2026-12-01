@@ -17,7 +17,6 @@ import android.app.job.JobParameters;
 import android.app.job.JobService;
 import android.content.ContentProviderOperation;
 import android.content.Context;
-import android.content.Intent;
 import android.content.OperationApplicationException;
 import android.database.Cursor;
 import android.net.Uri;
@@ -26,15 +25,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.RemoteException;
 import android.util.Log;
-import androidx.annotation.NonNull;
 import androidx.tvprovider.media.tv.PreviewProgram;
 import androidx.tvprovider.media.tv.TvContractCompat;
 
-import @APP_PACKAGE@.Splash;
 import @APP_PACKAGE@.XBMCJsonRPC;
-import @APP_PACKAGE@.model.Movie;
-import @APP_PACKAGE@.model.TVShow;
-import @APP_PACKAGE@.model.TVEpisode;
 import @APP_PACKAGE@.model.Media;
 import @APP_PACKAGE@.channels.model.Subscription;
 import @APP_PACKAGE@.channels.model.XBMCDatabase;
@@ -198,7 +192,7 @@ public class SyncProgramsJobService extends JobService
     {
       List<PreviewProgram> programs = new ArrayList<>(medias.size());
       for (Media media : medias)
-        programs.add(buildProgram(channelId, media, medias.size() - programs.size()));
+        programs.add(TvUtil.buildProgram(mContext, channelId, media, medias.size() - programs.size()));
 
       Uri programsUri = TvContractCompat.buildPreviewProgramsUriForChannel(channelId);
       if (hasPrograms(programsUri, programs))
@@ -249,106 +243,6 @@ public class SyncProgramsJobService extends JobService
         }
       }
       return true;
-    }
-
-    @NonNull
-    private PreviewProgram buildProgram(long channelId, Media media, int weight)
-    {
-      // PVR items are played, other items shown
-      final boolean isPVR = media.getCategory().equals(Media.MEDIA_TYPE_TVCHANNEL)
-              || media.getCategory().equals(Media.MEDIA_TYPE_RECORDING);
-      Intent detailsIntent = new Intent(mContext, Splash.class);
-      detailsIntent.setAction(isPVR ? Intent.ACTION_VIEW : Intent.ACTION_GET_CONTENT);
-      detailsIntent.setData(Uri.parse(media.getXbmcUrl()));
-
-      PreviewProgram.Builder builder = new PreviewProgram.Builder();
-      // hasAnyUpdatedValues() compares only the values that are set, so set those the media may not have
-      builder.setChannelId(channelId)
-              .setWeight(weight)
-              .setTitle(media.getTitle())
-              .setDescription(media.getDescription())
-              .setIntent(detailsIntent)
-              .setPosterArtUri(null)
-              .setPreviewVideoUri(null)
-              .setReviewRating(null)
-              .setSeasonNumber(null, 0)
-              .setEpisodeNumber(null, 0);
-
-      if(media.getCategory().equals(Media.MEDIA_TYPE_MOVIE))
-        builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_MOVIE);
-      else if(media.getCategory().equals(Media.MEDIA_TYPE_TVSHOW))
-        builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_TV_SERIES);
-      else if(media.getCategory().equals(Media.MEDIA_TYPE_TVEPISODE))
-        builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_TV_EPISODE);
-      else if(media.getCategory().equals(Media.MEDIA_TYPE_ALBUM))
-        builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_ALBUM);
-      else if(media.getCategory().equals(Media.MEDIA_TYPE_SONG))
-        builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_TRACK);
-      else if(media.getCategory().equals(Media.MEDIA_TYPE_MUSICVIDEO))
-        builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_CLIP);
-      else if(media.getCategory().equals(Media.MEDIA_TYPE_TVCHANNEL))
-        builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_CHANNEL).setLive(true);
-      else if(media.getCategory().equals(Media.MEDIA_TYPE_RECORDING))
-        builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_TV_EPISODE);
-
-      if (media.getCardImageUrl() != null)
-      {
-        builder.setPosterArtUri(Uri.parse(media.getCardImageUrl()));
-        if (media.getCardImageAspectRatio().equals("2:3"))
-          builder.setPosterArtAspectRatio(TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_2_3);
-        else if (media.getCardImageAspectRatio().equals("1:1"))
-          builder.setPosterArtAspectRatio(TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_1_1);
-        else
-          builder.setPosterArtAspectRatio(TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_16_9);
-      }
-      else if (media.getBackgroundImageUrl() != null)
-      {
-        builder.setPosterArtUri(Uri.parse(media.getBackgroundImageUrl()));
-        builder.setPosterArtAspectRatio(TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_16_9);
-      }
-      if (media.getVideoUrl() != null)
-        builder.setPreviewVideoUri(Uri.parse(media.getVideoUrl()));
-
-      if (media instanceof Movie)
-      {
-        Movie movie = Movie.class.cast(media);
-        builder.setReleaseDate(movie.getYear());
-        builder.setDurationMillis(movie.getDuration());
-        if (movie.getRating() != null)
-        {
-          builder.setReviewRating(movie.getRating());
-          builder.setReviewRatingStyle(TvContractCompat.Programs.REVIEW_RATING_STYLE_STARS);
-        }
-      }
-      if (media instanceof TVShow)
-      {
-        TVShow tvshow = TVShow.class.cast(media);
-        builder.setReleaseDate(tvshow.getYear());
-        if (tvshow.getRating() != null)
-        {
-          builder.setReviewRating(tvshow.getRating());
-          builder.setReviewRatingStyle(TvContractCompat.Programs.REVIEW_RATING_STYLE_STARS);
-        }
-      }
-      if (media instanceof TVEpisode)
-      {
-        TVEpisode tvepisode = TVEpisode.class.cast(media);
-        builder.setTitle(tvepisode.getShowTitle());
-        builder.setEpisodeTitle(tvepisode.getTitle());
-        if (tvepisode.getSeason() >= 0)
-          builder.setSeasonNumber(tvepisode.getSeason());
-        if (tvepisode.getEpisode() >= 0)
-          builder.setEpisodeNumber(tvepisode.getEpisode());
-        builder.setDurationMillis(tvepisode.getDuration());
-        builder.setReleaseDate(tvepisode.getFirstaired());
-        if (tvepisode.getRating() != null)
-        {
-          builder.setReviewRating(tvepisode.getRating());
-          builder.setReviewRatingStyle(TvContractCompat.Programs.REVIEW_RATING_STYLE_STARS);
-        }
-      }
-
-      return builder.build();
     }
   }
 }
