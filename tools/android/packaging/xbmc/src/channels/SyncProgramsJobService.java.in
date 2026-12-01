@@ -198,7 +198,7 @@ public class SyncProgramsJobService extends JobService
     {
       List<PreviewProgram> programs = new ArrayList<>(medias.size());
       for (Media media : medias)
-        programs.add(buildProgram(channelId, media));
+        programs.add(buildProgram(channelId, media, medias.size() - programs.size()));
 
       Uri programsUri = TvContractCompat.buildPreviewProgramsUriForChannel(channelId);
       if (hasPrograms(programsUri, programs))
@@ -252,15 +252,18 @@ public class SyncProgramsJobService extends JobService
     }
 
     @NonNull
-    private PreviewProgram buildProgram(long channelId, Media media)
+    private PreviewProgram buildProgram(long channelId, Media media, int weight)
     {
+      // PVR items are played, other items shown
+      final boolean isPVR = media.getCategory().equals(Media.MEDIA_TYPE_TVCHANNEL);
       Intent detailsIntent = new Intent(mContext, Splash.class);
-      detailsIntent.setAction(Intent.ACTION_GET_CONTENT);
+      detailsIntent.setAction(isPVR ? Intent.ACTION_VIEW : Intent.ACTION_GET_CONTENT);
       detailsIntent.setData(Uri.parse(media.getXbmcUrl()));
 
       PreviewProgram.Builder builder = new PreviewProgram.Builder();
       // hasAnyUpdatedValues() compares only the values that are set, so set those the media may not have
       builder.setChannelId(channelId)
+              .setWeight(weight)
               .setTitle(media.getTitle())
               .setDescription(media.getDescription())
               .setIntent(detailsIntent)
@@ -280,6 +283,8 @@ public class SyncProgramsJobService extends JobService
         builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_TRACK);
       else if(media.getCategory().equals(Media.MEDIA_TYPE_MUSICVIDEO))
         builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_CLIP);
+      else if(media.getCategory().equals(Media.MEDIA_TYPE_TVCHANNEL))
+        builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_CHANNEL).setLive(true);
 
       if (media.getCardImageUrl() != null)
       {
