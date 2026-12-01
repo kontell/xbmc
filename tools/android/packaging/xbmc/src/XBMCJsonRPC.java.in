@@ -1315,6 +1315,11 @@ public class XBMCJsonRPC
     return medias;
   }
 
+  public List<Media> getMedias(String url)
+  {
+    return getMedias(getFiles(url));
+  }
+
   private String getDetailsRequest(String mediaType)
   {
     if (mediaType == null)

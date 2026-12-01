@@ -35,7 +35,6 @@ import @APP_PACKAGE@.XBMCJsonRPC;
 import @APP_PACKAGE@.model.Movie;
 import @APP_PACKAGE@.model.TVShow;
 import @APP_PACKAGE@.model.TVEpisode;
-import @APP_PACKAGE@.model.File;
 import @APP_PACKAGE@.model.Media;
 import @APP_PACKAGE@.channels.model.Subscription;
 import @APP_PACKAGE@.channels.model.XBMCDatabase;
@@ -181,10 +180,7 @@ public class SyncProgramsJobService extends JobService
           }
           else
           {
-            String xbmcURL = Uri.parse(uri).getFragment();
-            List<File> files = jsonrpc.getFiles(xbmcURL);
-
-            medias = jsonrpc.getMedias(files);
+            medias = jsonrpc.getMedias(Uri.parse(uri).getFragment());
           }
           jsonrpc = null;
 
