@@ -4,6 +4,9 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.HashSet;
@@ -135,6 +138,12 @@ public class XBMCJsonRPC
 
   private String RETRIEVE_TVCHANNELS =
           "{ \"jsonrpc\": \"2.0\", \"method\": \"PVR.GetChannels\", \"params\": { \"channelgroupid\" : \"alltv\", \"properties\" : [\"icon\", \"lastplayed\", \"locked\"], \"sort\": { \"method\": \"lastplayed\", \"order\": \"descending\" }, \"limits\": { \"end\": " + MAX_ITEMS + " } }, \"id\": \"1\" }";
+
+  private String RETRIEVE_TVCHANNEL_LOCKS =
+          "{ \"jsonrpc\": \"2.0\", \"method\": \"PVR.GetChannels\", \"params\": { \"channelgroupid\" : \"alltv\", \"properties\" : [\"locked\", \"clientid\", \"uniqueid\"] }, \"id\": \"1\" }";
+
+  private String RETRIEVE_RECORDINGS =
+          "{ \"jsonrpc\": \"2.0\", \"method\": \"PVR.GetRecordings\", \"params\": { \"properties\" : [\"title\", \"showtitle\", \"season\", \"episode\", \"plot\", \"art\", \"runtime\", \"starttime\", \"file\", \"radio\", \"isdeleted\", \"clientid\", \"channeluid\"], \"sort\": { \"method\": \"date\", \"order\": \"descending\" }, \"limits\": { \"end\": 100 } }, \"id\": \"1\" }";
 
   private String GET_PVR_CLIENTS =
           "{ \"jsonrpc\": \"2.0\", \"method\": \"Addons.GetAddons\", \"params\": { \"type\" : \"kodi.pvrclient\", \"enabled\" : true }, \"id\": \"1\" }";
@@ -1212,6 +1221,53 @@ public class XBMCJsonRPC
     return med;
   }
 
+  private TVEpisode createRecordingFromJson(JsonObject details)
+  {
+    TVEpisode med = new TVEpisode();
+
+    try
+    {
+      med.setId(details.get("recordingid").getAsInt());
+      // The title of a recording is that of the show, its showtitle that of the episode
+      med.setTitle(details.get("showtitle").getAsString());
+      med.setShowTitle(details.get("title").getAsString());
+      med.setDescription(details.get("plot").getAsString());
+
+      // thumb, falling back to the icon (which can be that of the channel) and fanart
+      String image = extractKeyFromArtMap(details, "thumb");
+      if (image == null)
+        image = extractKeyFromArtMap(details, "icon");
+      if (image == null || image.startsWith("image://Default"))
+        image = extractKeyFromArtMap(details, "fanart");
+      if (image != null)
+      {
+        med.setCardImageUrl(getPVRImageUrl(image, image.startsWith("image://pvrchannel")));
+        med.setCardImageAspectRatio("16:9");
+      }
+
+      med.setXbmcUrl(details.get("file").getAsString());
+      med.setCategory(Media.MEDIA_TYPE_RECORDING);
+
+      med.setSeason(details.get("season").getAsInt());
+      med.setEpisode(details.get("episode").getAsInt());
+      med.setDuration(details.get("runtime").getAsInt() * 1000);
+      String startTime = details.get("starttime").getAsString();
+      if (!startTime.isEmpty())
+        med.setFirstaired(
+                LocalDateTime.parse(startTime.replace(' ', 'T'))
+                        .atZone(ZoneOffset.UTC)
+                        .withZoneSameInstant(ZoneId.systemDefault())
+                        .toLocalDate()
+                        .toString());
+    }
+    catch (Exception e)
+    {
+      return null;
+    }
+
+    return med;
+  }
+
   /**
    * @return the suggestions, null if Kodi doesn't answer or its answer can't be read
    */
@@ -1377,6 +1433,8 @@ public class XBMCJsonRPC
     {
       if (url.startsWith("pvr://channels/"))
         return getRecentTVChannels();
+      if (url.startsWith("pvr://recordings/"))
+        return getRecentRecordings();
     }
     catch (Exception e)
     {
@@ -1434,6 +1492,63 @@ public class XBMCJsonRPC
         continue;
 
       Media med = createTVChannelFromJson(details);
+      if (med != null)
+        medias.add(med);
+    }
+
+    return medias;
+  }
+
+  /**
+   * @return the TV channels that are not locked, null if they can't be read
+   */
+  private HashSet<String> getUnlockedTVChannels()
+  {
+    JsonObject rep = request_object(RETRIEVE_TVCHANNEL_LOCKS);
+    if (rep == null || !rep.has("result"))
+      return null;
+
+    HashSet<String> unlocked = new HashSet<String>();
+    JsonArray channels = rep.getAsJsonObject("result").getAsJsonArray("channels");
+    for (int i = 0; channels != null && i < channels.size(); ++i)
+    {
+      JsonObject details = channels.get(i).getAsJsonObject();
+      if (!details.get("locked").getAsBoolean())
+        unlocked.add(details.get("clientid").getAsString() + "_" + details.get("uniqueid").getAsString());
+    }
+
+    return unlocked;
+  }
+
+  private List<Media> getRecentRecordings()
+  {
+    JsonObject rep = request_object(RETRIEVE_RECORDINGS);
+    if (rep == null || !rep.has("result"))
+      return hasPVRClients() ? null : new ArrayList<Media>();
+
+    final Boolean hideLocked = isParentalControlEnabled();
+    if (hideLocked == null)
+      return null;
+
+    HashSet<String> unlocked = null;
+    if (hideLocked)
+    {
+      unlocked = getUnlockedTVChannels();
+      if (unlocked == null)
+        return null;
+    }
+
+    List<Media> medias = new ArrayList<Media>();
+    JsonArray recordings = rep.getAsJsonObject("result").getAsJsonArray("recordings");
+    for (int i = 0; recordings != null && i < recordings.size() && medias.size() < MAX_ITEMS; ++i)
+    {
+      JsonObject details = recordings.get(i).getAsJsonObject();
+      String channel = details.get("clientid").getAsString() + "_" + details.get("channeluid").getAsString();
+      if (details.get("radio").getAsBoolean() || details.get("isdeleted").getAsBoolean()
+              || (unlocked != null && !unlocked.contains(channel)))
+        continue;
+
+      Media med = createRecordingFromJson(details);
       if (med != null)
         medias.add(med);
     }

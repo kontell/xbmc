@@ -255,7 +255,8 @@ public class SyncProgramsJobService extends JobService
     private PreviewProgram buildProgram(long channelId, Media media, int weight)
     {
       // PVR items are played, other items shown
-      final boolean isPVR = media.getCategory().equals(Media.MEDIA_TYPE_TVCHANNEL);
+      final boolean isPVR = media.getCategory().equals(Media.MEDIA_TYPE_TVCHANNEL)
+              || media.getCategory().equals(Media.MEDIA_TYPE_RECORDING);
       Intent detailsIntent = new Intent(mContext, Splash.class);
       detailsIntent.setAction(isPVR ? Intent.ACTION_VIEW : Intent.ACTION_GET_CONTENT);
       detailsIntent.setData(Uri.parse(media.getXbmcUrl()));
@@ -269,7 +270,9 @@ public class SyncProgramsJobService extends JobService
               .setIntent(detailsIntent)
               .setPosterArtUri(null)
               .setPreviewVideoUri(null)
-              .setReviewRating(null);
+              .setReviewRating(null)
+              .setSeasonNumber(null, 0)
+              .setEpisodeNumber(null, 0);
 
       if(media.getCategory().equals(Media.MEDIA_TYPE_MOVIE))
         builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_MOVIE);
@@ -285,6 +288,8 @@ public class SyncProgramsJobService extends JobService
         builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_CLIP);
       else if(media.getCategory().equals(Media.MEDIA_TYPE_TVCHANNEL))
         builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_CHANNEL).setLive(true);
+      else if(media.getCategory().equals(Media.MEDIA_TYPE_RECORDING))
+        builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_TV_EPISODE);
 
       if (media.getCardImageUrl() != null)
       {
@@ -330,8 +335,10 @@ public class SyncProgramsJobService extends JobService
         TVEpisode tvepisode = TVEpisode.class.cast(media);
         builder.setTitle(tvepisode.getShowTitle());
         builder.setEpisodeTitle(tvepisode.getTitle());
-        builder.setSeasonNumber(tvepisode.getSeason());
-        builder.setEpisodeNumber(tvepisode.getEpisode());
+        if (tvepisode.getSeason() >= 0)
+          builder.setSeasonNumber(tvepisode.getSeason());
+        if (tvepisode.getEpisode() >= 0)
+          builder.setEpisodeNumber(tvepisode.getEpisode());
         builder.setDurationMillis(tvepisode.getDuration());
         builder.setReleaseDate(tvepisode.getFirstaired());
         if (tvepisode.getRating() != null)
