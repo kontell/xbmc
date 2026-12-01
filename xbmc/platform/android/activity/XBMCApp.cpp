@@ -59,7 +59,6 @@
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
 #include "utils/log.h"
-#include "video/VideoFileItemClassify.h"
 #include "video/VideoInfoTag.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinEvents.h"
@@ -127,7 +126,6 @@
 using namespace ANNOUNCEMENT;
 using namespace jni;
 using namespace KODI::GUILIB;
-using namespace KODI::VIDEO;
 using namespace std::chrono_literals;
 
 namespace
@@ -153,6 +151,16 @@ std::string FindPVRItem(const std::string& item)
     return pvrManager.ChannelGroups()->GetChannelGroupMemberByPath(item) ? item : "";
 
   return pvrManager.Recordings()->GetByPath(item) ? item : "";
+}
+
+std::unique_ptr<CFileItem> CreateLibraryItem(const std::string& path, bool resume)
+{
+  auto item{std::make_unique<CFileItem>(path, false)};
+  *item->GetVideoInfoTag() = XFILE::CVideoDatabaseFile::GetVideoTag(item->GetURL());
+  item->SetPath(item->GetVideoInfoTag()->m_strFileNameAndPath);
+  if (resume)
+    item->SetStartOffset(STARTOFFSET_RESUME);
+  return item;
 }
 } // namespace
 
@@ -1009,27 +1017,38 @@ void CXBMCApp::ProcessSlow()
   PlayPendingItem();
 }
 
-void CXBMCApp::SetPendingItem(const std::string& item)
+void CXBMCApp::SetPendingItem(const std::string& item, bool resume /* = false */)
 {
   std::unique_lock lock(m_pendingItemMutex);
   m_pendingItem = item;
+  m_resumePendingItem = resume;
   m_pendingItemTimeout.Set(PENDING_ITEM_TIMEOUT);
 }
 
 void CXBMCApp::PlayPendingItem()
 {
   std::string item;
+  bool resume{false};
   bool isTimePast{false};
   {
     std::unique_lock lock(m_pendingItemMutex);
     item = m_pendingItem;
+    resume = m_resumePendingItem;
     isTimePast = m_pendingItemTimeout.IsTimePast();
   }
   if (item.empty())
     return;
 
-  const std::string path{m_hasFocus ? FindPVRItem(item) : ""};
-  if (path.empty() && !isTimePast)
+  std::unique_ptr<CFileItem> libraryItem;
+  std::string path;
+  if (m_hasFocus)
+  {
+    if (URIUtils::IsVideoDb(item))
+      libraryItem = CreateLibraryItem(item, resume);
+    else
+      path = FindPVRItem(item);
+  }
+  if (!libraryItem && path.empty() && !isTimePast)
     return;
 
   // Locked until the item is posted, or leaving Kodi in between would not stop it
@@ -1038,12 +1057,16 @@ void CXBMCApp::PlayPendingItem()
     return;
   m_pendingItem.clear();
 
-  if (path.empty())
-    CLog::Log(LOGERROR, "CXBMCApp::PlayPendingItem - Unable to play {}", item);
+  if (libraryItem)
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PLAY, 0, 0,
+                                               static_cast<void*>(libraryItem.release()));
+  else if (!path.empty())
+    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_EXECUTE_BUILT_IN, -1, -1, nullptr,
+                                               StringUtils::Format("PlayMedia({}{})",
+                                                                   StringUtils::Paramify(path),
+                                                                   resume ? ",resume" : ""));
   else
-    CServiceBroker::GetAppMessenger()->PostMsg(
-        TMSG_EXECUTE_BUILT_IN, -1, -1, nullptr,
-        StringUtils::Format("PlayMedia({})", StringUtils::Paramify(path)));
+    CLog::Log(LOGERROR, "CXBMCApp::PlayPendingItem - Unable to play {}", item);
 }
 
 std::vector<androidPackage> CXBMCApp::GetApplications() const
@@ -1519,19 +1542,16 @@ void CXBMCApp::onNewIntent(CJNIIntent intent)
         CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PLAY, -1, -1,
                                                    static_cast<void*>(list.release()));
       }
-      else if (targeturl.IsProtocol("pvr") && !URIUtils::IsPVRGuideItem(targetFile))
+      else if ((targeturl.IsProtocol("pvr") && !URIUtils::IsPVRGuideItem(targetFile)) ||
+               targeturl.IsProtocol("videodb"))
       {
-        SetPendingItem(targetFile);
+        const bool resume{targeturl.GetOption("resume", value) && value == "true"};
+        targeturl.RemoveOption("resume");
+        SetPendingItem(targeturl.Get(), resume);
       }
       else
       {
         CFileItem* item = new CFileItem(targetFile, false);
-        if (IsVideoDb(*item))
-        {
-          *(item->GetVideoInfoTag()) = XFILE::CVideoDatabaseFile::GetVideoTag(item->GetURL());
-          item->SetPath(item->GetVideoInfoTag()->m_strFileNameAndPath);
-        }
-
         CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PLAY, 0, 0, static_cast<void*>(item));
       }
     }
