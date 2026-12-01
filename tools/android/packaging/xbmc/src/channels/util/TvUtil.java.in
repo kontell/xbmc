@@ -206,7 +206,6 @@ public class TvUtil
     ComponentName componentName = new ComponentName(context, SyncChannelJobService.class);
     JobInfo.Builder builder = new JobInfo.Builder(CHANNEL_JOB_ID, componentName);
     builder.setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY);
-    builder.setMinimumLatency(10000);
 
     Log.d(TAG, "TvUtil: Scheduled channel creation.");
 
@@ -255,17 +254,17 @@ public class TvUtil
   }
 
   /**
-   * Schedulers syncing programs for a channel on a time base. The scheduler will listen to a {@link Uri} for a
-   * particular channel.
+   * Schedules syncing programs for a channel on a time base, starting with a sync as soon as possible.
    *
    * @param context   for accessing the {@link JobScheduler}.
-   * @param channelId for the channel to listen for changes.
+   * @param channelId of the channel to sync.
+   * @param restart   whether to start again if the channel is already scheduled.
    */
-  public static void scheduleTimedSyncingProgramsForChannel(Context context, long channelId)
+  public static void scheduleTimedSyncingProgramsForChannel(Context context, long channelId, boolean restart)
   {
     JobScheduler scheduler =
             (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
-    if (scheduler.getPendingJob(getTimedJobIdForChannelId(channelId)) != null)
+    if (!restart && scheduler.getPendingJob(getTimedJobIdForChannelId(channelId)) != null)
       return;
 
     ComponentName componentName = new ComponentName(context, SyncProgramsJobService.class);
