@@ -818,6 +818,9 @@ public class XBMCJsonRPC
     }
   }
 
+  /**
+   * @return the files at the given URL, null if they can't be read
+   */
   public List<File> getFiles(String url)
   {
     List<File> files = new ArrayList<File>();
@@ -827,7 +830,7 @@ public class XBMCJsonRPC
       JsonObject req = request_object(String.format(RETRIEVE_FILE_ITEMS, url, "1"));
 
       if (req == null || !req.has("result"))
-        return files;
+        return null;
 
       JsonObject results = req.getAsJsonObject("result");
       if (!results.has("files"))
@@ -849,6 +852,7 @@ public class XBMCJsonRPC
     } catch (Exception e)
     {
       e.printStackTrace();
+      return null;
     }
 
     return files;
@@ -1152,9 +1156,13 @@ public class XBMCJsonRPC
     return med;
   }
 
+  /**
+   * @return the suggestions, null if none can be read
+   */
   public List<Media> getSuggestions()
   {
     List<Media> medias = new ArrayList<Media>();
+    boolean hasResult = false;
 
     // count the number of categories with data
     int categories = 0;
@@ -1163,6 +1171,7 @@ public class XBMCJsonRPC
     JsonArray movies = new JsonArray();
     if (rep != null && rep.has("result"))
     {
+      hasResult = true;
       try
       {
         JsonObject results = rep.getAsJsonObject("result");
@@ -1182,6 +1191,7 @@ public class XBMCJsonRPC
     JsonArray tvshows = new JsonArray();
     if (rep != null && rep.has("result"))
     {
+      hasResult = true;
       try
       {
         JsonObject results = rep.getAsJsonObject("result");
@@ -1201,6 +1211,7 @@ public class XBMCJsonRPC
     JsonArray albums = new JsonArray();
     if (rep != null && rep.has("result"))
     {
+      hasResult = true;
       try
       {
         JsonObject results = rep.getAsJsonObject("result");
@@ -1215,6 +1226,9 @@ public class XBMCJsonRPC
       } catch (Exception e) {
       }
     }
+
+    if (!hasResult)
+      return null;
 
     // distribution by the number of categories with data
     if (categories == 1)
@@ -1323,8 +1337,14 @@ public class XBMCJsonRPC
     }
   }
 
+  /**
+   * @return the media for the given files, null if they can't be read
+   */
   public List<Media> getMedias(List<File> files)
   {
+    if (files == null)
+      return null;
+
     List<Media> medias = new ArrayList<Media>();
 
     try
@@ -1351,7 +1371,7 @@ public class XBMCJsonRPC
 
       JsonArray reqBatch = request_array(strReq);
       if (reqBatch == null)
-        return medias;
+        return null;
 
       for (int i = 0; i < reqBatch.size(); ++i)
       {
@@ -1381,6 +1401,7 @@ public class XBMCJsonRPC
     } catch (Exception e)
     {
       e.printStackTrace();
+      return null;
     }
 
     return medias;
