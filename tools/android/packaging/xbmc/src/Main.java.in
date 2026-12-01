@@ -363,14 +363,21 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   }
 
   /**
+   * Whether a launcher that supports the channels is installed.
+   */
+  private boolean supportsChannels()
+  {
+    return getPackageManager().hasSystemFeature(FEATURE_LEANBACK)
+        && Build.VERSION.SDK_INT >= VERSION_CODES.O
+        && hasRecommendedLauncher();
+  }
+
+  /**
    * Syncs the channels, if a launcher that supports them is installed.
    */
   private void syncChannels(int delayMillis)
   {
-    if (!mShuttingDown
-        && getPackageManager().hasSystemFeature(FEATURE_LEANBACK)
-        && Build.VERSION.SDK_INT >= VERSION_CODES.O
-        && hasRecommendedLauncher())
+    if (!mShuttingDown && supportsChannels())
     {
       handler.removeCallbacks(syncChannelsRunnable);
       handler.postDelayed(syncChannelsRunnable, delayMillis);
