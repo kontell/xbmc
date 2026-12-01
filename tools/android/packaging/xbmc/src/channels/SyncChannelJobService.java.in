@@ -24,6 +24,7 @@ import android.app.job.JobParameters;
 import android.app.job.JobScheduler;
 import android.app.job.JobService;
 import android.content.Context;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -95,6 +96,12 @@ public class SyncChannelJobService extends JobService
     }
 
     protected void onPostExecute(Boolean success) {};
+
+    private String getUnwatchedUrl(String url, String type)
+    {
+      return url + "?xsp="
+              + Uri.encode("{\"type\":\"" + type + "\",\"rules\":{\"and\":[{\"field\":\"playcount\",\"operator\":\"is\",\"value\":[\"0\"]}]}}");
+    }
 
     /*
      * Adds one of Kodi's own channels. It is created once it has content.
@@ -196,8 +203,8 @@ public class SyncChannelJobService extends JobService
         }
       }
 
-      addChannel(R.string.recently_added_movies_channel, "videodb://recentlyaddedmovies/", subscriptions, freshsubscriptions);
-      addChannel(R.string.recently_added_episodes_channel, "videodb://recentlyaddedepisodes/", subscriptions, freshsubscriptions);
+      addChannel(R.string.recently_added_movies_channel, getUnwatchedUrl("videodb://recentlyaddedmovies/", "movies"), subscriptions, freshsubscriptions);
+      addChannel(R.string.recently_added_episodes_channel, getUnwatchedUrl("videodb://recentlyaddedepisodes/", "episodes"), subscriptions, freshsubscriptions);
       addChannel(R.string.recently_played_channels_channel, "pvr://channels/tv/*?view=lastplayed", subscriptions, freshsubscriptions);
       addChannel(R.string.recent_recordings_channel, "pvr://recordings/tv/active/?view=flat", subscriptions, freshsubscriptions);
 
