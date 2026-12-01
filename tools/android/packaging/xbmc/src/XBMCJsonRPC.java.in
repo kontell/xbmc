@@ -175,8 +175,8 @@ public class XBMCJsonRPC
   private String GET_PVR_CLIENTS =
           "{ \"jsonrpc\": \"2.0\", \"method\": \"Addons.GetAddons\", \"params\": { \"type\" : \"kodi.pvrclient\", \"enabled\" : true }, \"id\": \"1\" }";
 
-  private String GET_PARENTAL_CONTROL =
-          "{ \"jsonrpc\": \"2.0\", \"method\": \"Settings.GetSettingValue\", \"params\": { \"setting\" : \"pvrparental.enabled\" }, \"id\": \"1\" }";
+  private String GET_SETTING_VALUE =
+          "{ \"jsonrpc\": \"2.0\", \"method\": \"Settings.GetSettingValue\", \"params\": { \"setting\" : \"%s\" }, \"id\": \"1\" }";
 
   private NotificationManager mNotificationManager;
   private final Context mContext;
@@ -1485,15 +1485,31 @@ public class XBMCJsonRPC
   }
 
   /**
-   * @return whether parental control is on, null if that can't be read
+   * @return the value of the setting, null if it can't be read
    */
-  private Boolean isParentalControlEnabled()
+  private Boolean getBooleanSetting(String id)
   {
-    JsonObject rep = request_object(GET_PARENTAL_CONTROL);
+    JsonObject rep = request_object(String.format(GET_SETTING_VALUE, id));
     if (rep == null || !rep.has("result"))
       return null;
 
     return rep.getAsJsonObject("result").get("value").getAsBoolean();
+  }
+
+  /**
+   * @return whether parental control is on, null if that can't be read
+   */
+  private Boolean isParentalControlEnabled()
+  {
+    return getBooleanSetting("pvrparental.enabled");
+  }
+
+  /**
+   * @return whether Watch Next may have programs, null if that can't be read
+   */
+  public Boolean isWatchNextEnabled()
+  {
+    return getBooleanSetting("services.watchnext");
   }
 
   private List<Media> getRecentTVChannels()
