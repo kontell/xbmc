@@ -137,7 +137,7 @@ public class XBMCJsonRPC
           "{ \"jsonrpc\": \"2.0\", \"method\": \"Files.GetDirectory\", \"params\": { \"directory\" : %s }, \"id\": \"%s\" }";
 
   private String RETRIEVE_TVCHANNELS =
-          "{ \"jsonrpc\": \"2.0\", \"method\": \"PVR.GetChannels\", \"params\": { \"channelgroupid\" : \"alltv\", \"properties\" : [\"icon\", \"lastplayed\", \"locked\"], \"sort\": { \"method\": \"lastplayed\", \"order\": \"descending\" }, \"limits\": { \"end\": " + MAX_ITEMS + " } }, \"id\": \"1\" }";
+          "{ \"jsonrpc\": \"2.0\", \"method\": \"PVR.GetChannels\", \"params\": { \"channelgroupid\" : \"alltv\", \"properties\" : [\"icon\", \"lastplayed\", \"locked\"], \"sort\": { \"method\": \"lastplayed\", \"order\": \"descending\" }, \"limits\": { \"end\": 100 } }, \"id\": \"1\" }";
 
   private String RETRIEVE_TVCHANNEL_LOCKS =
           "{ \"jsonrpc\": \"2.0\", \"method\": \"PVR.GetChannels\", \"params\": { \"channelgroupid\" : \"alltv\", \"properties\" : [\"locked\", \"clientid\", \"uniqueid\"] }, \"id\": \"1\" }";
@@ -1482,7 +1482,7 @@ public class XBMCJsonRPC
     if (hideLocked == null)
       return null;
 
-    for (int i = 0; i < channels.size(); ++i)
+    for (int i = 0; i < channels.size() && medias.size() < MAX_ITEMS; ++i)
     {
       JsonObject details = channels.get(i).getAsJsonObject();
       // The date of time 0 is that of a channel that has not been played
