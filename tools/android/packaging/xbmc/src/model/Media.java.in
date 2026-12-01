@@ -31,8 +31,9 @@ public class Media implements Serializable
   private String videoUrl = null;
   private String xbmcUrl = null;
   private String category;
-  // Watch Next id returned from the TV Provider.
-  private long watchNextId;
+  private boolean startsPlayback = false;
+  private int resumePosition = 0;
+  private long lastPlayed = 0;
 
   public static final String MEDIA_TYPE_MOVIE = "movie";
   public static final String MEDIA_TYPE_TVSHOW = "tvshow";
@@ -47,14 +48,43 @@ public class Media implements Serializable
   {
   }
 
-  public long getWatchNextId()
+  /**
+   * Whether to play the media instead of showing it.
+   */
+  public boolean startsPlayback()
   {
-    return watchNextId;
+    return startsPlayback;
   }
 
-  public void setWatchNextId(long watchNextId)
+  public void setStartsPlayback(boolean startsPlayback)
   {
-    this.watchNextId = watchNextId;
+    this.startsPlayback = startsPlayback;
+  }
+
+  /**
+   * In milliseconds, 0 to start from the beginning.
+   */
+  public int getResumePosition()
+  {
+    return resumePosition;
+  }
+
+  public void setResumePosition(int resumePosition)
+  {
+    this.resumePosition = resumePosition;
+  }
+
+  /**
+   * In milliseconds since the epoch, 0 if not known.
+   */
+  public long getLastPlayed()
+  {
+    return lastPlayed;
+  }
+
+  public void setLastPlayed(long lastPlayed)
+  {
+    this.lastPlayed = lastPlayed;
   }
 
   public long getId()
@@ -153,9 +183,6 @@ public class Media implements Serializable
     return "Media{"
             + "id="
             + id
-            + ", watchNextId='"
-            + watchNextId
-            + '\''
             + ", title='"
             + title
             + '\''
