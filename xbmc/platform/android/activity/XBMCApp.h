@@ -225,7 +225,7 @@ private:
   std::unique_ptr<jni::CJNIXBMCMainView> m_mainView;
   std::unique_ptr<jni::CJNIXBMCMediaSession> m_mediaSession;
   std::string GetFilenameFromIntent(const CJNIIntent &intent);
-  void SetPendingItem(const std::string& item);
+  void SetPendingItem(const std::string& item, bool resume = false);
   void PlayPendingItem();
 
   void run();
@@ -262,6 +262,7 @@ private:
   // An item to play once it has been loaded, and until when to wait for that
   CCriticalSection m_pendingItemMutex;
   std::string m_pendingItem;
+  bool m_resumePendingItem{false};
   XbmcThreads::EndTime<> m_pendingItemTimeout;
 
   std::shared_ptr<CNativeWindow> m_window;
