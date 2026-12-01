@@ -52,6 +52,7 @@
 #include "settings/DisplaySettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
+#include "settings/lib/Setting.h"
 #include "threads/Event.h"
 #include "utils/JSONVariantParser.h"
 #include "utils/StringUtils.h"
@@ -276,6 +277,12 @@ void CXBMCApp::OnInfoEvent(const ANNOUNCEMENT::InfoEvent&)
 {
   m_mediaSessionUpdated = false;
   UpdateSessionMetadata();
+}
+
+void CXBMCApp::OnSettingChanged(const std::shared_ptr<const CSetting>& setting)
+{
+  if (setting->GetId() == CSettings::SETTING_SERVICES_WATCHNEXT)
+    syncChannels(0);
 }
 
 void CXBMCApp::onStart()
@@ -529,6 +536,8 @@ void CXBMCApp::Initialize()
 {
   CServiceBroker::GetAnnouncementManager()->AddAnnouncer(
       this, ANNOUNCEMENT::Input | ANNOUNCEMENT::Player | ANNOUNCEMENT::Info);
+  CServiceBroker::GetSettingsComponent()->GetSettings()->RegisterCallback(
+      this, {CSettings::SETTING_SERVICES_WATCHNEXT});
 }
 
 void CXBMCApp::Deinitialize()
