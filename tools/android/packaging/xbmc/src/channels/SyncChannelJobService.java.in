@@ -185,6 +185,9 @@ public class SyncChannelJobService extends JobService
         freshsubscriptions.add(sub);
       }
 
+      // The program jobs look their channel up in the saved list.
+      XBMCDatabase.saveSubscriptions(mContext, freshsubscriptions);
+
       // Kick off a job to update default programs.
       // The program job should verify if the channel is visible before updating programs.
       for (Iterator<Subscription> iterator = subscriptions.iterator(); iterator.hasNext();)
@@ -220,7 +223,6 @@ public class SyncChannelJobService extends JobService
         TvUtil.scheduleTriggeredSyncingProgramsForChannel(mContext, channel.getChannelId());
         TvUtil.scheduleTimedSyncingProgramsForChannel(mContext, channel.getChannelId());
       }
-      XBMCDatabase.saveSubscriptions(mContext, freshsubscriptions);
 
       return true;
     }
