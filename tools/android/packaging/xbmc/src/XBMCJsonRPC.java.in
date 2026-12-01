@@ -1160,12 +1160,11 @@ public class XBMCJsonRPC
   }
 
   /**
-   * @return the suggestions, null if none can be read
+   * @return the suggestions, null if they can't be read
    */
   public List<Media> getSuggestions()
   {
     List<Media> medias = new ArrayList<Media>();
-    boolean hasResult = false;
 
     // count the number of categories with data
     int categories = 0;
@@ -1174,7 +1173,6 @@ public class XBMCJsonRPC
     JsonArray movies = new JsonArray();
     if (rep != null && rep.has("result"))
     {
-      hasResult = true;
       try
       {
         JsonObject results = rep.getAsJsonObject("result");
@@ -1189,12 +1187,13 @@ public class XBMCJsonRPC
       } catch (Exception e) {
       }
     }
+    else
+      return null;
 
     rep = request_object(RECOMMENDATIONS_SHOWS_JSON);
     JsonArray tvshows = new JsonArray();
     if (rep != null && rep.has("result"))
     {
-      hasResult = true;
       try
       {
         JsonObject results = rep.getAsJsonObject("result");
@@ -1209,12 +1208,13 @@ public class XBMCJsonRPC
       } catch (Exception e) {
       }
     }
+    else
+      return null;
 
     rep = request_object(RECOMMENDATIONS_ALBUMS_JSON);
     JsonArray albums = new JsonArray();
     if (rep != null && rep.has("result"))
     {
-      hasResult = true;
       try
       {
         JsonObject results = rep.getAsJsonObject("result");
@@ -1229,8 +1229,7 @@ public class XBMCJsonRPC
       } catch (Exception e) {
       }
     }
-
-    if (!hasResult)
+    else
       return null;
 
     // distribution by the number of categories with data
