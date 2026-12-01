@@ -17,7 +17,9 @@
 #include "JNIXBMCMediaSession.h"
 #include "interfaces/IAnnouncer.h"
 #include "platform/xbmc.h"
+#include "threads/CriticalSection.h"
 #include "threads/Event.h"
+#include "threads/SystemClock.h"
 #include "utils/Geometry.h"
 
 #include <atomic>
@@ -223,6 +225,8 @@ private:
   std::unique_ptr<jni::CJNIXBMCMainView> m_mainView;
   std::unique_ptr<jni::CJNIXBMCMediaSession> m_mediaSession;
   std::string GetFilenameFromIntent(const CJNIIntent &intent);
+  void SetPendingItem(const std::string& item);
+  void PlayPendingItem();
 
   void run();
   void stop();
@@ -254,6 +258,11 @@ private:
   std::thread m_thread;
   mutable CCriticalSection m_applicationsMutex;
   mutable std::vector<androidPackage> m_applications;
+
+  // An item to play once it has been loaded, and until when to wait for that
+  CCriticalSection m_pendingItemMutex;
+  std::string m_pendingItem;
+  XbmcThreads::EndTime<> m_pendingItemTimeout;
 
   std::shared_ptr<CNativeWindow> m_window;
 
