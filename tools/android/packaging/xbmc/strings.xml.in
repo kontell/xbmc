@@ -5,6 +5,8 @@
     <string name="search_hint">@APP_NAME@</string>
 
     <string name="suggestion_channel">Suggestions</string>
+    <string name="recently_added_movies_channel">Recently added movies</string>
+    <string name="recently_added_episodes_channel">Recently added episodes</string>
 
     <!-- Splash -->
     <string name="continue_button">Continue</string>
