@@ -263,10 +263,14 @@ public class SyncProgramsJobService extends JobService
       detailsIntent.setData(Uri.parse(media.getXbmcUrl()));
 
       PreviewProgram.Builder builder = new PreviewProgram.Builder();
+      // hasAnyUpdatedValues() compares only the values that are set, so set those the media may not have
       builder.setChannelId(channelId)
               .setTitle(media.getTitle())
               .setDescription(media.getDescription())
-              .setIntent(detailsIntent);
+              .setIntent(detailsIntent)
+              .setPosterArtUri(null)
+              .setPreviewVideoUri(null)
+              .setReviewRating(null);
 
       if(media.getCategory().equals(Media.MEDIA_TYPE_MOVIE))
         builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_MOVIE);
