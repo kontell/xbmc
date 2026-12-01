@@ -39,7 +39,7 @@ public final class XBMCDatabase
             context,
             title,
             uri,
-            R.drawable.ic_recommendation_80dp);
+            R.mipmap.ic_launcher);
   }
 
   private static Subscription findOrCreateSubscription(

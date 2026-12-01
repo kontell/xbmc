@@ -25,8 +25,8 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.VectorDrawable;
 import android.media.tv.TvContract;
 import android.net.Uri;
 import android.os.Build;
@@ -44,6 +44,9 @@ import @APP_PACKAGE@.channels.SyncChannelJobService;
 import @APP_PACKAGE@.channels.SyncProgramsJobService;
 import @APP_PACKAGE@.channels.model.Subscription;
 
+import java.io.IOException;
+import java.io.InputStream;
+
 /**
  * Manages interactions with the TV Provider.
  */
@@ -54,6 +57,9 @@ public class TvUtil
   private static final int CHANNEL_JOB_ID = 500;
   private static final int CHANNEL_TRIGGERED_JOB_ID_OFFSET = 1000;
   private static final int CHANNEL_TIMED_JOB_ID_OFFSET = 2000;
+
+  // In pixels. The TV Provider scales down logos larger than 256.
+  private static final int LOGO_SIZE = 240;
 
   private static final String[] CHANNELS_PROJECTION = {
           TvContractCompat.Channels._ID,
@@ -154,7 +160,7 @@ public class TvUtil
   }
 
   /**
-   * Converts a resource into a {@link Bitmap}. If the resource is a vector drawable, it will be
+   * Converts a resource into a {@link Bitmap}. If the resource is an adaptive icon, it will be
    * drawn into a new Bitmap. Otherwise the {@link BitmapFactory} will decode the resource.
    *
    * @param context    used for getting the drawable from resources.
@@ -165,16 +171,18 @@ public class TvUtil
   public static Bitmap convertToBitmap(Context context, int resourceId)
   {
     Drawable drawable = context.getDrawable(resourceId);
-    if (drawable instanceof VectorDrawable)
+    if (drawable instanceof AdaptiveIconDrawable)
     {
-      Bitmap bitmap =
-              Bitmap.createBitmap(
-                      drawable.getIntrinsicWidth(),
-                      drawable.getIntrinsicHeight(),
-                      Bitmap.Config.ARGB_8888);
+      // Without the icon's mask, as a launcher gives the logo a shape of its own
+      AdaptiveIconDrawable icon = (AdaptiveIconDrawable) drawable;
+      Bitmap bitmap = Bitmap.createBitmap(LOGO_SIZE, LOGO_SIZE, Bitmap.Config.ARGB_8888);
       Canvas canvas = new Canvas(bitmap);
-      drawable.setBounds(0, 0, canvas.getWidth(), canvas.getHeight());
-      drawable.draw(canvas);
+      int inset = Math.round(LOGO_SIZE * AdaptiveIconDrawable.getExtraInsetFraction());
+      for (Drawable layer : new Drawable[] {icon.getBackground(), icon.getForeground()})
+      {
+        layer.setBounds(-inset, -inset, LOGO_SIZE + inset, LOGO_SIZE + inset);
+        layer.draw(canvas);
+      }
       return bitmap;
     }
 
@@ -192,6 +200,33 @@ public class TvUtil
       if (!Main.isShuttingDown())
         scheduler.schedule(job);
     }
+  }
+
+  /**
+   * Gives a channel its logo, unless it has that one already.
+   *
+   * @param context    used for accessing the TV Provider.
+   * @param channelId  of the channel.
+   * @param resourceId of the logo.
+   */
+  @WorkerThread
+  public static void updateChannelLogo(Context context, long channelId, int resourceId)
+  {
+    Bitmap logo = convertToBitmap(context, resourceId);
+    try (InputStream stream =
+                 context.getContentResolver().openInputStream(TvContractCompat.buildChannelLogoUri(channelId)))
+    {
+      Bitmap current = BitmapFactory.decodeStream(stream);
+      if (current != null && current.sameAs(logo))
+        return;
+    }
+    catch (IOException e)
+    {
+      Log.d(TAG, "TvUtil: No logo for channel: " + channelId);
+    }
+
+    Log.d(TAG, "TvUtil: Storing the logo of channel: " + channelId);
+    ChannelLogoUtils.storeChannelLogo(context, channelId, logo);
   }
 
   /**
