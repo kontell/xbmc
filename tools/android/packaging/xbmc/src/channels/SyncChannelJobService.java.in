@@ -244,6 +244,8 @@ public class SyncChannelJobService extends JobService
       // Kick off a job to update default programs.
       for (Subscription channel : subscriptions)
       {
+        // From the list just read, as the source of a channel can change
+        TvUtil.updateChannelLink(mContext, freshsubscriptions.get(freshsubscriptions.indexOf(channel)));
         TvUtil.updateChannelLogo(mContext, channel.getChannelId(), R.mipmap.ic_launcher);
         TvUtil.scheduleTriggeredSyncingProgramsForChannel(mContext, channel.getChannelId());
         // The suggestions are random, so each sync changes them
