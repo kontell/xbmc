@@ -17,6 +17,7 @@
 #include "JNIXBMCMediaSession.h"
 #include "interfaces/IAnnouncer.h"
 #include "platform/xbmc.h"
+#include "settings/lib/ISettingCallback.h"
 #include "threads/CriticalSection.h"
 #include "threads/Event.h"
 #include "threads/SystemClock.h"
@@ -85,7 +86,8 @@ class CXBMCApp : public IActivityHandler,
                  public jni::CJNIMainActivity,
                  public CJNIBroadcastReceiver,
                  public ANNOUNCEMENT::IAnnouncer,
-                 public CJNISurfaceHolderCallback
+                 public CJNISurfaceHolderCallback,
+                 public ISettingCallback
 {
 public:
   static CXBMCApp& Create(ANativeActivity* nativeActivity, IInputHandler& inputhandler)
@@ -103,6 +105,9 @@ public:
   void OnInputEvent(const ANNOUNCEMENT::InputEvent& event) override;
   void OnPlayerEvent(const ANNOUNCEMENT::PlayerEvent& event) override;
   void OnInfoEvent(const ANNOUNCEMENT::InfoEvent& event) override;
+
+  // Implementation of ISettingCallback
+  void OnSettingChanged(const std::shared_ptr<const CSetting>& setting) override;
 
   void onReceive(CJNIIntent intent) override;
   void onNewIntent(CJNIIntent intent) override;
