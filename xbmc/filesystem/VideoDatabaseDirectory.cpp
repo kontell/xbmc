@@ -47,7 +47,10 @@ std::string GetChildContentType(const std::unique_ptr<CDirectoryNode>& node)
   {
     case NodeType::EPISODES:
     case NodeType::RECENTLY_ADDED_EPISODES:
+    case NodeType::NEXT_EPISODES:
       return CONTENT::EPISODES;
+    case NodeType::WATCH_NEXT:
+      return CONTENT::MIXED;
     case NodeType::SEASONS:
       return CONTENT::SEASONS;
     case NodeType::TITLE_MOVIES:
@@ -313,6 +316,12 @@ bool CVideoDatabaseDirectory::GetLabel(const std::string& strDirectory, std::str
       case NodeType::INPROGRESS_TVSHOWS: // InProgress TvShows
         strLabel = CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(626);
         break;
+      case NodeType::NEXT_EPISODES: // Next episodes
+        strLabel = CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(628);
+        break;
+      case NodeType::WATCH_NEXT: // Watch next
+        strLabel = CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(615);
+        break;
       case NodeType::MOVIE_ASSETS: // Video assets
         strLabel = CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(40209);
         break;
@@ -390,6 +399,8 @@ std::string CVideoDatabaseDirectory::GetIcon(const std::string &strDirectory)
     case NodeType::RECENTLY_ADDED_MUSICVIDEOS: // Recently Added Episodes
       return KODI::ART::DEFAULT::RECENTLY_ADDED_MUSIC_VIDEOS;
     case NodeType::INPROGRESS_TVSHOWS: // InProgress TvShows
+    case NodeType::NEXT_EPISODES: // Next episodes
+    case NodeType::WATCH_NEXT: // Watch next
       return KODI::ART::DEFAULT::IN_PROGRESS_SHOWS;
     case NodeType::STUDIO: // Studios
       return KODI::ART::DEFAULT::STUDIOS;

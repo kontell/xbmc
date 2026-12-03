@@ -79,6 +79,7 @@
 #include <chrono>
 #include <cstdint>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -9708,6 +9709,191 @@ bool CVideoDatabase::GetInProgressTvShowsNav(const std::string& strBaseDir,
   filter.order = PrepareSQL("c%02d", VIDEODB_ID_TV_TITLE);
   filter.where = "totalCount != watchedCount AND (inProgressCount > 0 OR watchedCount != 0)";
   return GetTvShowsByWhere(strBaseDir, filter, items, SortDescription(), getDetails);
+}
+
+namespace
+{
+//! An unwatched episode of a TV show being watched
+struct UnwatchedEpisode
+{
+  int idEpisode;
+  int season;
+  int episode;
+  int displaySeason;
+  int displayEpisode;
+  bool partWatched;
+  CDateTime lastPlayed;
+};
+
+/*!
+ * \brief The place of an episode in the order Kodi continues a TV show in: season by season, with
+ * a special that has a display season in that season where SortBy::EPISODE_NUMBER puts it, and
+ * the other specials after the last season, where SortBy::SEASON puts them.
+ */
+std::pair<int64_t, int64_t> ContinueOrderOf(const UnwatchedEpisode& episode)
+{
+  constexpr int64_t LAST{std::numeric_limits<int64_t>::max()};
+  if (episode.displaySeason > 0)
+  {
+    if (episode.displayEpisode < 0)
+      return {episode.displaySeason, LAST};
+    return {episode.displaySeason,
+            (int64_t{episode.displayEpisode} << 16) - ((2 << 15) - episode.episode)};
+  }
+  if (episode.season == 0)
+    return {LAST, episode.episode};
+  return {episode.season, int64_t{episode.episode} << 16};
+}
+
+bool LastWatchedFirst(const CDateTime& a, const CDateTime& b)
+{
+  return a.IsValid() && (!b.IsValid() || b < a);
+}
+} // unnamed namespace
+
+bool CVideoDatabase::GetNextEpisodes(std::vector<NextEpisode>& next, int idShow /* = -1 */)
+{
+  next.clear();
+  try
+  {
+    if (nullptr == m_pDB || nullptr == m_pDS)
+      return false;
+
+    // The unwatched episodes of the shows that videodb://inprogresstvshows/ lists, or of the show
+    std::string sql{PrepareSQL(
+        "SELECT episode_view.idEpisode, episode_view.idShow, episode_view.c%02d, "
+        "episode_view.c%02d, episode_view.c%02d, episode_view.c%02d, "
+        "episode_view.resumeTimeInSeconds, episode_view.lastPlayed, tvshowcounts.lastPlayed "
+        "FROM episode_view JOIN tvshowcounts ON tvshowcounts.idShow = episode_view.idShow "
+        "WHERE (episode_view.playCount IS NULL OR episode_view.playCount < 1) AND ",
+        VIDEODB_ID_EPISODE_SEASON, VIDEODB_ID_EPISODE_EPISODE, VIDEODB_ID_EPISODE_SORTSEASON,
+        VIDEODB_ID_EPISODE_SORTEPISODE)};
+    if (idShow < 0)
+      sql += "tvshowcounts.totalCount != tvshowcounts.watchedcount "
+             "AND (tvshowcounts.inProgressCount > 0 OR tvshowcounts.watchedcount != 0)";
+    else
+      sql += PrepareSQL("episode_view.idShow = %i", idShow);
+    if (RunQuery(sql) < 0)
+      return false;
+
+    std::map<int, std::pair<CDateTime, std::vector<UnwatchedEpisode>>> shows;
+    while (!m_pDS->eof())
+    {
+      auto& [showLastPlayed, episodes] = shows[m_pDS->fv(1).get_asInt()];
+      if (episodes.empty())
+        showLastPlayed.SetFromDBDateTime(m_pDS->fv(8).get_asString());
+      CDateTime lastPlayed;
+      lastPlayed.SetFromDBDateTime(m_pDS->fv(7).get_asString());
+      episodes.push_back({m_pDS->fv(0).get_asInt(), m_pDS->fv(2).get_asInt(),
+                          m_pDS->fv(3).get_asInt(), m_pDS->fv(4).get_asInt(),
+                          m_pDS->fv(5).get_asInt(), m_pDS->fv(6).get_asDouble() > 0.0,
+                          lastPlayed});
+      m_pDS->next();
+    }
+    m_pDS->close();
+
+    for (auto& [idShow, show] : shows)
+    {
+      auto& [showLastPlayed, episodes] = show;
+      std::ranges::stable_sort(episodes, {}, ContinueOrderOf);
+
+      // Resuming the show starts with the part-watched episode played last
+      const UnwatchedEpisode* nextEpisode{&episodes.front()};
+      CDateTime played;
+      for (const UnwatchedEpisode& episode : episodes)
+      {
+        if (episode.partWatched && episode.lastPlayed.IsValid() &&
+            (!played.IsValid() || played < episode.lastPlayed))
+        {
+          nextEpisode = &episode;
+          played = episode.lastPlayed;
+        }
+      }
+      next.push_back({nextEpisode->idEpisode, showLastPlayed});
+    }
+
+    std::ranges::stable_sort(next, LastWatchedFirst, &NextEpisode::showLastPlayed);
+    return true;
+  }
+  catch (...)
+  {
+    CLog::LogF(LOGERROR, "failed");
+  }
+  return false;
+}
+
+bool CVideoDatabase::ListNextEpisodes(const std::vector<NextEpisode>& next,
+                                      CFileItemList& items,
+                                      int getDetails)
+{
+  if (next.empty())
+    return true;
+
+  std::vector<std::string> ids;
+  ids.reserve(next.size());
+  for (const NextEpisode& episode : next)
+    ids.push_back(std::to_string(episode.idEpisode));
+
+  Filter filter;
+  filter.where = "episode_view.idEpisode IN (" + StringUtils::Join(ids, ",") + ")";
+  CFileItemList listed;
+  if (!GetEpisodesByWhere(KODI::VIDEO::DB_PATH::TVSHOW_TITLES, filter, listed, SortDescription(),
+                          getDetails))
+    return false;
+
+  std::map<int, std::shared_ptr<CFileItem>> byId;
+  for (const auto& item : listed)
+    byId.try_emplace(item->GetVideoInfoTag()->m_iDbId, item);
+  for (const NextEpisode& episode : next)
+  {
+    if (const auto it{byId.find(episode.idEpisode)}; it != byId.end())
+      items.Add(it->second);
+  }
+  return true;
+}
+
+bool CVideoDatabase::GetNextEpisodesNav(CFileItemList& items,
+                                        int getDetails /* = VideoDbDetailsNone */,
+                                        int idShow /* = -1 */)
+{
+  std::vector<NextEpisode> next;
+  return GetNextEpisodes(next, idShow) && ListNextEpisodes(next, items, getDetails);
+}
+
+bool CVideoDatabase::GetWatchNextNav(CFileItemList& items,
+                                            int getDetails /* = VideoDbDetailsNone */)
+{
+  std::vector<NextEpisode> next;
+  CFileItemList episodes;
+  if (!GetNextEpisodes(next) || !ListNextEpisodes(next, episodes, getDetails))
+    return false;
+
+  // The movies that the In progress rule lists
+  Filter filter;
+  filter.where = PrepareSQL(
+      "movie_view.idFile IN (SELECT DISTINCT idFile FROM bookmark WHERE type = %i)",
+      CBookmark::RESUME);
+  CFileItemList movies;
+  if (!GetMoviesByWhere(KODI::VIDEO::DB_PATH::MOVIE_TITLES, filter, movies, SortDescription(),
+                        getDetails))
+    return false;
+
+  // A movie by when it was watched, an episode by when its show was
+  std::map<int, CDateTime> showLastPlayed;
+  for (const NextEpisode& episode : next)
+    showLastPlayed.try_emplace(episode.idEpisode, episode.showLastPlayed);
+  std::vector<std::pair<CDateTime, std::shared_ptr<CFileItem>>> watched;
+  watched.reserve(movies.Size() + episodes.Size());
+  for (const auto& movie : movies)
+    watched.emplace_back(movie->GetVideoInfoTag()->m_lastPlayed, movie);
+  for (const auto& episode : episodes)
+    watched.emplace_back(showLastPlayed[episode->GetVideoInfoTag()->m_iDbId], episode);
+
+  std::ranges::stable_sort(watched, LastWatchedFirst,
+                           &std::pair<CDateTime, std::shared_ptr<CFileItem>>::first);
+  for (const auto& [lastPlayed, item] : watched)
+    items.Add(item);
+  return true;
 }
 
 std::string CVideoDatabase::GetGenreById(int id) const
