@@ -30,6 +30,8 @@
 #include "cores/AudioEngine/Sinks/AESinkAUDIOTRACK.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderManager.h"
 #include "filesystem/SpecialProtocol.h"
+#include "filesystem/VideoDatabaseDirectory.h"
+#include "filesystem/VideoDatabaseDirectory/QueryParams.h"
 #include "filesystem/VideoDatabaseFile.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
@@ -38,6 +40,7 @@
 #include "input/actions/ActionIDs.h"
 #include "input/mouse/MouseStat.h"
 #include "interfaces/AnnouncementManager.h"
+#include "interfaces/builtins/Builtins.h"
 #include "messaging/ApplicationMessenger.h"
 #include "platform/xbmc.h"
 #include "powermanagement/PowerManager.h"
@@ -60,6 +63,7 @@
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
 #include "utils/log.h"
+#include "video/VideoDatabase.h"
 #include "video/VideoInfoTag.h"
 #include "windowing/GraphicContext.h"
 #include "windowing/WinEvents.h"
@@ -154,13 +158,26 @@ std::string FindPVRItem(const std::string& item)
   return pvrManager.Recordings()->GetByPath(item) ? item : "";
 }
 
-std::unique_ptr<CFileItem> CreateLibraryItem(const std::string& path, bool resume)
+std::shared_ptr<CFileItem> CreateLibraryItem(const std::string& path)
 {
-  auto item{std::make_unique<CFileItem>(path, false)};
+  std::string file{path};
+  if (URIUtils::HasSlashAtEnd(path))
+  {
+    // A TV show plays the episode Kodi continues it with
+    XFILE::VIDEODATABASEDIRECTORY::CQueryParams params;
+    XFILE::CVideoDatabaseDirectory::GetQueryParams(path, params);
+    CVideoDatabase db;
+    CFileItemList next;
+    if (params.GetTvShowId() < 0 || !db.Open() ||
+        !db.GetNextEpisodesNav(next, VideoDbDetailsNone, static_cast<int>(params.GetTvShowId())) ||
+        next.IsEmpty())
+      return {};
+    file = next[0]->GetPath();
+  }
+
+  auto item{std::make_shared<CFileItem>(file, false)};
   *item->GetVideoInfoTag() = XFILE::CVideoDatabaseFile::GetVideoTag(item->GetURL());
   item->SetPath(item->GetVideoInfoTag()->m_strFileNameAndPath);
-  if (resume)
-    item->SetStartOffset(STARTOFFSET_RESUME);
   return item;
 }
 } // namespace
@@ -1048,34 +1065,46 @@ void CXBMCApp::PlayPendingItem()
   if (item.empty())
     return;
 
-  std::unique_ptr<CFileItem> libraryItem;
+  // A library file is played as its tag's file, which a library of an add-on needs
+  std::shared_ptr<CFileItem> libraryItem;
   std::string path;
   if (m_hasFocus)
   {
-    if (URIUtils::IsVideoDb(item))
-      libraryItem = CreateLibraryItem(item, resume);
-    else
+    if (URIUtils::IsPVR(item))
       path = FindPVRItem(item);
+    else if (URIUtils::IsVideoDb(item))
+    {
+      libraryItem = CreateLibraryItem(item);
+      // A show with no episode left to watch is played as Kodi plays a folder
+      if (!libraryItem && URIUtils::HasSlashAtEnd(item))
+        path = item;
+    }
+    else
+      path = item;
   }
   if (!libraryItem && path.empty() && !isTimePast)
     return;
 
-  // Locked until the item is posted, or leaving Kodi in between would not stop it
-  std::unique_lock lock(m_pendingItemMutex);
-  if (m_pendingItem != item)
-    return;
-  m_pendingItem.clear();
+  {
+    // Taken while locked, so that leaving Kodi before stops it
+    std::unique_lock lock(m_pendingItemMutex);
+    if (m_pendingItem != item)
+      return;
+    m_pendingItem.clear();
+  }
 
-  if (libraryItem)
-    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PLAY, 0, 0,
-                                               static_cast<void*>(libraryItem.release()));
-  else if (!path.empty())
-    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_EXECUTE_BUILT_IN, -1, -1, nullptr,
-                                               StringUtils::Format("PlayMedia({}{})",
-                                                                   StringUtils::Paramify(path),
-                                                                   resume ? ",resume" : ""));
-  else
+  if (!libraryItem && path.empty())
+  {
     CLog::Log(LOGERROR, "CXBMCApp::PlayPendingItem - Unable to play {}", item);
+    return;
+  }
+
+  // Played as Kodi plays an item the user selects, which can ask whether to resume, so not locked
+  CBuiltins::GetInstance().Execute(
+      StringUtils::Format("PlayMedia({}{})",
+                          StringUtils::Paramify(libraryItem ? libraryItem->GetPath() : path),
+                          resume ? ",resume" : ""),
+      libraryItem);
 }
 
 std::vector<androidPackage> CXBMCApp::GetApplications() const
@@ -1552,7 +1581,7 @@ void CXBMCApp::onNewIntent(CJNIIntent intent)
                                                    static_cast<void*>(list.release()));
       }
       else if ((targeturl.IsProtocol("pvr") && !URIUtils::IsPVRGuideItem(targetFile)) ||
-               targeturl.IsProtocol("videodb"))
+               targeturl.IsProtocol("videodb") || targeturl.IsProtocol("musicdb"))
       {
         const bool resume{targeturl.GetOption("resume", value) && value == "true"};
         targeturl.RemoveOption("resume");
