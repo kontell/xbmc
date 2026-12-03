@@ -80,6 +80,8 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
     }
   };
 
+  private final Runnable syncChannelsRunnable = () -> TvUtil.scheduleSyncingChannel(this);
+
   public Main()
   {
     super();
@@ -136,13 +138,11 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
 
     if (getPackageManager().hasSystemFeature(FEATURE_LEANBACK))
     {
-      if (Build.VERSION.SDK_INT >= VERSION_CODES.O
-          && hasRecommendedLauncher())
+      if (Build.VERSION.SDK_INT >= VERSION_CODES.O)
       {
-        TvUtil.scheduleSyncingChannel(this);
+        syncChannels(10000);
       }
-      else if (Build.VERSION.SDK_INT < VERSION_CODES.O
-               && getLauncherName().equals("com.google.android.leanbacklauncher"))
+      else if (getLauncherName().equals("com.google.android.leanbacklauncher"))
       {
         // Leanback
         mJsonRPC = new XBMCJsonRPC(getApplicationContext());
@@ -279,11 +279,7 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   {
     super.onPause();
 
-    if (getPackageManager().hasSystemFeature(FEATURE_LEANBACK)
-        && Build.VERSION.SDK_INT >= VERSION_CODES.O
-        && hasRecommendedLauncher()) {
-      TvUtil.scheduleSyncingChannel(this);
-    }
+    syncChannels(1000);
 
     mPaused = true;
   }
@@ -308,6 +304,7 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   {
     beginShutdown();
 
+    handler.removeCallbacks(syncChannelsRunnable);
     TvUtil.cancelAllScheduledJobs(this);
 
     // unregister the InputDeviceListener implementation
@@ -363,6 +360,21 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
         _callNative(funcAddr, variantAddr);
       }
     });
+  }
+
+  /**
+   * Syncs the channels, if a launcher that supports them is installed.
+   */
+  private void syncChannels(int delayMillis)
+  {
+    if (!mShuttingDown
+        && getPackageManager().hasSystemFeature(FEATURE_LEANBACK)
+        && Build.VERSION.SDK_INT >= VERSION_CODES.O
+        && hasRecommendedLauncher())
+    {
+      handler.removeCallbacks(syncChannelsRunnable);
+      handler.postDelayed(syncChannelsRunnable, delayMillis);
+    }
   }
 
   /**

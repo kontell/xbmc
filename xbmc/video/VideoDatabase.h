@@ -1043,6 +1043,24 @@ public:
                                CFileItemList& items,
                                int getDetails = VideoDbDetailsNone);
 
+  /*!
+   * \brief Get the next episode of each TV show being watched, the show watched last first.
+   *
+   * The next episode is the one Kodi continues the show with: the part-watched episode played
+   * last, or else the first unwatched one, season by season. A special with a display season is
+   * in that season before its display episode, and the other specials come after the last season.
+   * \param idShow the show to get the next episode of alone, also when it has not been started
+   */
+  bool GetNextEpisodesNav(CFileItemList& items,
+                          int getDetails = VideoDbDetailsNone,
+                          int idShow = -1);
+
+  /*!
+   * \brief Get the movies to resume and the next episodes, what was watched last first.
+   * \sa GetNextEpisodesNav
+   */
+  bool GetWatchNextNav(CFileItemList& items, int getDetails = VideoDbDetailsNone);
+
   bool GetMoviesBySet(const std::string& baseDir, CFileItemList& items, int idSet);
 
   bool HasContent();
@@ -1701,6 +1719,20 @@ private:
 
   //! \brief SetPlayCount, without announcing the count
   CDateTime WritePlayCount(const CFileItem& item, int count, const CDateTime& date);
+
+  //! \brief The next episode of a TV show being watched, and when the show was last watched
+  struct NextEpisode
+  {
+    int idEpisode;
+    CDateTime showLastPlayed;
+  };
+
+  //! \brief The next episode of each TV show being watched, the show watched last first
+  //! \sa GetNextEpisodesNav
+  bool GetNextEpisodes(std::vector<NextEpisode>& next, int idShow = -1);
+
+  //! \brief List the episodes, in their order
+  bool ListNextEpisodes(const std::vector<NextEpisode>& next, CFileItemList& items, int getDetails);
 
   bool m_announceFileChanges{true};
 

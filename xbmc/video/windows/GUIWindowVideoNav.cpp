@@ -1103,6 +1103,7 @@ std::string CGUIWindowVideoNav::GetStartFolder(const std::string &dir)
       {"musicvideotags", VIDEO::DB_PATH::MUSICVIDEO_TAGS},
       {"musicvideotitles", VIDEO::DB_PATH::MUSICVIDEO_TITLES},
       {"musicvideoyears", VIDEO::DB_PATH::MUSICVIDEO_YEARS},
+      {"nextepisodes", VIDEO::DB_PATH::NEXT_EPISODES},
       {"recentlyaddedepisodes", VIDEO::DB_PATH::RECENTLY_ADDED_EPISODES},
       {"recentlyaddedmovies", VIDEO::DB_PATH::RECENTLY_ADDED_MOVIES},
       {"recentlyaddedmusicvideos", VIDEO::DB_PATH::RECENTLY_ADDED_MUSICVIDEOS},
@@ -1113,6 +1114,7 @@ std::string CGUIWindowVideoNav::GetStartFolder(const std::string &dir)
       {"tvshowtags", VIDEO::DB_PATH::TVSHOW_TAGS},
       {"tvshowtitles", VIDEO::DB_PATH::TVSHOW_TITLES},
       {"tvshowyears", VIDEO::DB_PATH::TVSHOW_YEARS},
+      {"watchnext", VIDEO::DB_PATH::WATCH_NEXT},
   };
 
   const auto it = map.find(StringUtils::ToLower(dir));
