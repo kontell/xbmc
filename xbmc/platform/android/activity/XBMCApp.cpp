@@ -41,6 +41,13 @@
 #include "messaging/ApplicationMessenger.h"
 #include "platform/xbmc.h"
 #include "powermanagement/PowerManager.h"
+#include "pvr/PVRManager.h"
+#include "pvr/channels/PVRChannel.h"
+#include "pvr/channels/PVRChannelGroupMember.h"
+#include "pvr/channels/PVRChannelGroupsContainer.h"
+#include "pvr/guilib/PVRGUIActionsChannels.h"
+#include "pvr/recordings/PVRRecording.h"
+#include "pvr/recordings/PVRRecordings.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/DisplaySettings.h"
 #include "settings/Settings.h"
@@ -124,6 +131,32 @@ using namespace KODI::GUILIB;
 using namespace KODI::VIDEO;
 using namespace std::chrono_literals;
 
+namespace
+{
+constexpr auto PENDING_ITEM_TIMEOUT{60s};
+
+// The path of a PVR item, empty if PVR doesn't have the item (yet)
+std::string FindPVRItem(const std::string& item)
+{
+  PVR::CPVRManager& pvrManager{CServiceBroker::GetPVRManager()};
+  if (!pvrManager.IsStarted())
+    return {};
+
+  std::string channelId;
+  if (CURL(item).GetOption("channelid", channelId))
+  {
+    const auto groupMember{pvrManager.Get<PVR::GUI::Channels>().GetChannelGroupMember(
+        pvrManager.ChannelGroups()->GetChannelById(std::atoi(channelId.c_str())))};
+    return groupMember ? groupMember->Path() : "";
+  }
+
+  if (URIUtils::IsPVRChannel(item))
+    return pvrManager.ChannelGroups()->GetChannelGroupMemberByPath(item) ? item : "";
+
+  return pvrManager.Recordings()->GetByPath(item) ? item : "";
+}
+} // namespace
+
 std::shared_ptr<CNativeWindow> CNativeWindow::CreateFromSurface(CJNISurfaceHolder holder)
 {
   ANativeWindow* window = ANativeWindow_fromSurface(xbmc_jnienv(), holder.getSurface().get_raw());
@@ -204,6 +237,9 @@ void CXBMCApp::OnInputEvent(const ANNOUNCEMENT::InputEvent& event)
 void CXBMCApp::OnPlayerEvent(const ANNOUNCEMENT::PlayerEvent& event)
 {
   namespace PLAYER = ANNOUNCEMENT::EVENT::PLAYER;
+  if (std::holds_alternative<PLAYER::Play>(event))
+    SetPendingItem({}); // something else is played
+
   if (std::holds_alternative<PLAYER::Play>(event) || std::holds_alternative<PLAYER::Resume>(event))
     OnPlayBackStarted();
   else if (std::holds_alternative<PLAYER::Pause>(event))
@@ -351,6 +387,8 @@ void CXBMCApp::onResume()
 void CXBMCApp::onPause()
 {
   android_printf("CXBMCApp::%s", __FUNCTION__);
+  SetPendingItem({});
+
   if (!m_hasReqVisible)
   {
     // Decide resume ownership in queue order, including pending resume requests.
@@ -968,6 +1006,45 @@ void CXBMCApp::ProcessSlow()
   if ((m_playback_state & PLAYBACK_STATE_PLAYING) && !m_mediaSessionUpdated &&
       m_mediaSession->isActive())
     UpdateSessionState();
+
+  PlayPendingItem();
+}
+
+void CXBMCApp::SetPendingItem(const std::string& item)
+{
+  std::unique_lock lock(m_pendingItemMutex);
+  m_pendingItem = item;
+  m_pendingItemTimeout.Set(PENDING_ITEM_TIMEOUT);
+}
+
+void CXBMCApp::PlayPendingItem()
+{
+  std::string item;
+  bool isTimePast{false};
+  {
+    std::unique_lock lock(m_pendingItemMutex);
+    item = m_pendingItem;
+    isTimePast = m_pendingItemTimeout.IsTimePast();
+  }
+  if (item.empty())
+    return;
+
+  const std::string path{m_hasFocus ? FindPVRItem(item) : ""};
+  if (path.empty() && !isTimePast)
+    return;
+
+  // Locked until the item is posted, or leaving Kodi in between would not stop it
+  std::unique_lock lock(m_pendingItemMutex);
+  if (m_pendingItem != item)
+    return;
+  m_pendingItem.clear();
+
+  if (path.empty())
+    CLog::Log(LOGERROR, "CXBMCApp::PlayPendingItem - Unable to play {}", item);
+  else
+    CServiceBroker::GetAppMessenger()->PostMsg(
+        TMSG_EXECUTE_BUILT_IN, -1, -1, nullptr,
+        StringUtils::Format("PlayMedia({})", StringUtils::Paramify(path)));
 }
 
 std::vector<androidPackage> CXBMCApp::GetApplications() const
@@ -1382,6 +1459,8 @@ void CXBMCApp::onNewIntent(CJNIIntent intent)
   {
     CLog::Log(LOGDEBUG, "-- targetFile: {}", targetFile);
 
+    SetPendingItem({});
+
     CURL targeturl(targetFile);
     std::string value;
     if (action == CJNIIntent::ACTION_GET_CONTENT ||
@@ -1406,6 +1485,13 @@ void CXBMCApp::onNewIntent(CJNIIntent intent)
         params.emplace_back("return");
         CServiceBroker::GetAppMessenger()->PostMsg(TMSG_GUI_ACTIVATE_WINDOW, WINDOW_MUSIC_NAV, 0,
                                                    nullptr, "", params);
+      }
+      else if (targeturl.IsProtocol("pvr"))
+      {
+        CServiceBroker::GetAppMessenger()->PostMsg(TMSG_GUI_ACTIVATE_WINDOW,
+                                                   URIUtils::IsPVRRecordingFileOrFolder(targetFile)
+                                                       ? WINDOW_TV_RECORDINGS
+                                                       : WINDOW_TV_CHANNELS);
       }
     }
     else
@@ -1441,6 +1527,10 @@ void CXBMCApp::onNewIntent(CJNIIntent intent)
 
         CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_PLAY, -1, -1,
                                                    static_cast<void*>(list.release()));
+      }
+      else if (targeturl.IsProtocol("pvr") && !URIUtils::IsPVRGuideItem(targetFile))
+      {
+        SetPendingItem(targetFile);
       }
       else
       {
