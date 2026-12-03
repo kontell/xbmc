@@ -18,6 +18,7 @@ package @APP_PACKAGE@.channels.util;
 import android.app.job.JobInfo;
 import android.app.job.JobScheduler;
 import android.content.ComponentName;
+import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
@@ -30,21 +31,32 @@ import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.Drawable;
 import android.media.tv.TvContract;
 import android.net.Uri;
+import android.os.Build;
 import android.os.PersistableBundle;
 import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.annotation.WorkerThread;
 import androidx.tvprovider.media.tv.Channel;
 import androidx.tvprovider.media.tv.ChannelLogoUtils;
+import androidx.tvprovider.media.tv.PreviewProgram;
 import androidx.tvprovider.media.tv.TvContractCompat;
+import androidx.tvprovider.media.tv.WatchNextProgram;
 
 import @APP_PACKAGE@.Splash;
 import @APP_PACKAGE@.channels.SyncChannelJobService;
 import @APP_PACKAGE@.channels.SyncProgramsJobService;
 import @APP_PACKAGE@.channels.model.Subscription;
+import @APP_PACKAGE@.model.Media;
+import @APP_PACKAGE@.model.Movie;
+import @APP_PACKAGE@.model.TVEpisode;
+import @APP_PACKAGE@.model.TVShow;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * Manages interactions with the TV Provider.
@@ -179,6 +191,210 @@ public class TvUtil
     context.getContentResolver().update(channelUri, values, null, null);
   }
 
+  @NonNull
+  public static PreviewProgram buildProgram(Context context, long channelId, Media media, int weight)
+  {
+    // Android asks an app to play the program the user selects
+    Intent playIntent = new Intent(context, Splash.class);
+    playIntent.setAction(Intent.ACTION_VIEW);
+    playIntent.setData(Uri.parse(media.getXbmcUrl()));
+
+    PreviewProgram.Builder builder = new PreviewProgram.Builder();
+    // hasAnyUpdatedValues() compares only the values that are set, so set those the media may not have
+    builder.setChannelId(channelId)
+            .setWeight(weight)
+            .setTitle(media.getTitle())
+            .setDescription(media.getDescription())
+            .setIntent(playIntent)
+            .setPosterArtUri(null)
+            .setPreviewVideoUri(null)
+            .setReviewRating(null)
+            .setSeasonNumber(null, 0)
+            .setEpisodeNumber(null, 0);
+
+    if(media.getCategory().equals(Media.MEDIA_TYPE_MOVIE))
+      builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_MOVIE);
+    else if(media.getCategory().equals(Media.MEDIA_TYPE_TVSHOW))
+      builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_TV_SERIES);
+    else if(media.getCategory().equals(Media.MEDIA_TYPE_TVEPISODE))
+      builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_TV_EPISODE);
+    else if(media.getCategory().equals(Media.MEDIA_TYPE_ALBUM))
+      builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_ALBUM);
+    else if(media.getCategory().equals(Media.MEDIA_TYPE_SONG))
+      builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_TRACK);
+    else if(media.getCategory().equals(Media.MEDIA_TYPE_MUSICVIDEO))
+      builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_CLIP);
+    else if(media.getCategory().equals(Media.MEDIA_TYPE_TVCHANNEL))
+      builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_CHANNEL).setLive(true);
+    else if(media.getCategory().equals(Media.MEDIA_TYPE_RECORDING))
+      builder.setType(TvContractCompat.PreviewProgramColumns.TYPE_TV_EPISODE);
+
+    if (media.getCardImageUrl() != null)
+    {
+      builder.setPosterArtUri(Uri.parse(media.getCardImageUrl()));
+      if (media.getCardImageAspectRatio().equals("2:3"))
+        builder.setPosterArtAspectRatio(TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_2_3);
+      else if (media.getCardImageAspectRatio().equals("1:1"))
+        builder.setPosterArtAspectRatio(TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_1_1);
+      else
+        builder.setPosterArtAspectRatio(TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_16_9);
+    }
+    else if (media.getBackgroundImageUrl() != null)
+    {
+      builder.setPosterArtUri(Uri.parse(media.getBackgroundImageUrl()));
+      builder.setPosterArtAspectRatio(TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_16_9);
+    }
+    if (media.getVideoUrl() != null)
+      builder.setPreviewVideoUri(Uri.parse(media.getVideoUrl()));
+
+    if (media instanceof Movie)
+    {
+      Movie movie = Movie.class.cast(media);
+      builder.setReleaseDate(movie.getYear());
+      builder.setDurationMillis(movie.getDuration());
+      if (movie.getRating() != null)
+      {
+        builder.setReviewRating(movie.getRating());
+        builder.setReviewRatingStyle(TvContractCompat.Programs.REVIEW_RATING_STYLE_STARS);
+      }
+    }
+    if (media instanceof TVShow)
+    {
+      TVShow tvshow = TVShow.class.cast(media);
+      builder.setReleaseDate(tvshow.getYear());
+      if (tvshow.getRating() != null)
+      {
+        builder.setReviewRating(tvshow.getRating());
+        builder.setReviewRatingStyle(TvContractCompat.Programs.REVIEW_RATING_STYLE_STARS);
+      }
+    }
+    if (media instanceof TVEpisode)
+    {
+      TVEpisode tvepisode = TVEpisode.class.cast(media);
+      builder.setTitle(tvepisode.getShowTitle());
+      builder.setEpisodeTitle(tvepisode.getTitle());
+      if (tvepisode.getSeason() >= 0)
+        builder.setSeasonNumber(tvepisode.getSeason());
+      if (tvepisode.getEpisode() >= 0)
+        builder.setEpisodeNumber(tvepisode.getEpisode());
+      builder.setDurationMillis(tvepisode.getDuration());
+      builder.setReleaseDate(tvepisode.getFirstaired());
+      if (tvepisode.getRating() != null)
+      {
+        builder.setReviewRating(tvepisode.getRating());
+        builder.setReviewRatingStyle(TvContractCompat.Programs.REVIEW_RATING_STYLE_STARS);
+      }
+    }
+
+    return builder.build();
+  }
+
+  /**
+   * Makes the given medias the programs that the Watch Next channel has from this app.
+   *
+   * @param context    used for accessing a content resolver.
+   * @param medias     to watch next.
+   * @param recordings to watch next, null to keep those the channel has.
+   */
+  @WorkerThread
+  public static void syncWatchNext(Context context, List<Media> medias, List<Media> recordings)
+  {
+    Map<String, ContentValues> programs = new HashMap<>();
+    for (Media media : medias)
+      programs.put(media.getXbmcUrl(), buildWatchNextProgram(context, media));
+    if (recordings != null)
+    {
+      for (Media media : recordings)
+        programs.put(media.getXbmcUrl(), buildWatchNextProgram(context, media));
+    }
+
+    ContentResolver resolver = context.getContentResolver();
+    try (Cursor cursor =
+                 resolver.query(TvContractCompat.WatchNextPrograms.CONTENT_URI, null, null, null, null))
+    {
+      while (cursor != null && cursor.moveToNext())
+      {
+        WatchNextProgram current = WatchNextProgram.fromCursor(cursor);
+        String url = current.getInternalProviderId();
+        // Programs without it were added by the user, from another channel
+        if (url == null || (recordings == null && url.startsWith("pvr://")))
+          continue;
+
+        ContentValues program = programs.remove(url);
+        Uri programUri = TvContractCompat.buildWatchNextProgramUri(current.getId());
+        if (!current.isBrowsable())
+        {
+          // A program the user has removed stays removed until it has been played again
+          if (program != null && hasBeenPlayed(current, program))
+          {
+            resolver.delete(programUri, null, null);
+            programs.put(url, program);
+          }
+        }
+        else if (program == null)
+        {
+          Log.d(TAG, "TvUtil: Removing Watch Next program: " + url);
+          resolver.delete(programUri, null, null);
+        }
+        else if (hasChanged(cursor, program))
+        {
+          Log.d(TAG, "TvUtil: Updating Watch Next program: " + url);
+          resolver.update(programUri, program, null, null);
+        }
+      }
+    }
+
+    for (Map.Entry<String, ContentValues> program : programs.entrySet())
+    {
+      Log.d(TAG, "TvUtil: Adding Watch Next program: " + program.getKey());
+      resolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, program.getValue());
+    }
+  }
+
+  private static ContentValues buildWatchNextProgram(Context context, Media media)
+  {
+    ContentValues values = buildProgram(context, 0, media, 0).toContentValues();
+    values.remove(TvContractCompat.PreviewPrograms.COLUMN_CHANNEL_ID);
+    values.remove(TvContractCompat.PreviewPrograms.COLUMN_WEIGHT);
+    values.put(TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID, media.getXbmcUrl());
+    values.put(
+            TvContractCompat.WatchNextPrograms.COLUMN_WATCH_NEXT_TYPE,
+            media.getResumePosition() > 0
+                    ? TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE
+                    : TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT);
+    values.put(
+            TvContractCompat.WatchNextPrograms.COLUMN_LAST_PLAYBACK_POSITION_MILLIS,
+            media.getResumePosition());
+    values.put(
+            TvContractCompat.WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS,
+            media.getLastPlayed());
+    return values;
+  }
+
+  private static boolean hasBeenPlayed(WatchNextProgram current, ContentValues program)
+  {
+    // The time of a next episode is that of the one before
+    if (program.getAsInteger(TvContractCompat.WatchNextPrograms.COLUMN_WATCH_NEXT_TYPE)
+            == TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT)
+      return false;
+
+    return current.getLastEngagementTimeUtcMillis()
+            < program.getAsLong(TvContractCompat.WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS)
+            || current.getLastPlaybackPositionMillis()
+            != program.getAsInteger(TvContractCompat.WatchNextPrograms.COLUMN_LAST_PLAYBACK_POSITION_MILLIS);
+  }
+
+  private static boolean hasChanged(Cursor cursor, ContentValues program)
+  {
+    for (String column : program.keySet())
+    {
+      String value = cursor.getString(cursor.getColumnIndexOrThrow(column));
+      if (!Objects.equals(value, program.getAsString(column)))
+        return true;
+    }
+    return false;
+  }
+
   public static int getNumberOfChannels(Context context)
   {
     Cursor cursor =
@@ -270,12 +486,11 @@ public class TvUtil
   {
     JobScheduler scheduler =
             (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
-    if (scheduler.getPendingJob(CHANNEL_JOB_ID) != null)
-      return;
-
     ComponentName componentName = new ComponentName(context, SyncChannelJobService.class);
     JobInfo.Builder builder = new JobInfo.Builder(CHANNEL_JOB_ID, componentName);
-    builder.setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY);
+    // Before Android 10 a job needs a constraint
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
+      builder.setOverrideDeadline(0);
 
     Log.d(TAG, "TvUtil: Scheduled channel creation.");
 

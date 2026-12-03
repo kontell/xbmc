@@ -9,10 +9,12 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.UUID;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
@@ -68,6 +70,10 @@ public class XBMCJsonRPC
   public final static String REQ_ID_SHOWS_ACTOR = "6";
 
   private final static int MAX_ITEMS = 20;
+  private final static int MAX_WATCH_NEXT = 10;
+
+  private final static String EPISODE_PROPERTIES =
+          "\"properties\" : [\"title\", \"tvshowid\", \"showtitle\", \"season\", \"episode\", \"art\", \"plot\", \"rating\", \"runtime\", \"firstaired\", \"resume\", \"lastplayed\"]";
 
   private final static int IMAGE_WIDTH = 640;
   private final static int IMAGE_HEIGHT = 360;
@@ -142,16 +148,22 @@ public class XBMCJsonRPC
           "{ \"jsonrpc\": \"2.0\", \"method\": \"PVR.GetChannels\", \"params\": { \"channelgroupid\" : \"alltv\", \"properties\" : [\"locked\", \"clientid\", \"uniqueid\"] }, \"id\": \"1\" }";
 
   private String RETRIEVE_RECORDINGS =
-          "{ \"jsonrpc\": \"2.0\", \"method\": \"PVR.GetRecordings\", \"params\": { \"properties\" : [\"playcount\", \"radio\", \"isdeleted\", \"clientid\", \"channeluid\"], \"sort\": { \"method\": \"date\", \"order\": \"descending\" } }, \"id\": \"1\" }";
+          "{ \"jsonrpc\": \"2.0\", \"method\": \"PVR.GetRecordings\", \"params\": { \"properties\" : [\"playcount\", \"resume\", \"radio\", \"isdeleted\", \"clientid\", \"channeluid\"], \"sort\": { \"method\": \"date\", \"order\": \"descending\" } }, \"id\": \"1\" }";
 
   private String RETRIEVE_RECORDING_DETAILS =
-          "{ \"jsonrpc\": \"2.0\", \"method\": \"PVR.GetRecordingDetails\", \"params\": { \"recordingid\": %s, \"properties\" : [\"title\", \"showtitle\", \"season\", \"episode\", \"plot\", \"art\", \"runtime\", \"starttime\", \"file\"] }, \"id\": \"1\" }";
+          "{ \"jsonrpc\": \"2.0\", \"method\": \"PVR.GetRecordingDetails\", \"params\": { \"recordingid\": %s, \"properties\" : [\"title\", \"showtitle\", \"season\", \"episode\", \"plot\", \"art\", \"runtime\", \"starttime\", \"file\", \"resume\"] }, \"id\": \"1\" }";
+
+  private String RETRIEVE_WATCH_NEXT =
+          "{ \"jsonrpc\": \"2.0\", \"method\": \"Files.GetDirectory\", \"params\": { \"directory\": \"videodb://watchnext/\", \"media\": \"video\", \"properties\" : [\"title\", \"tvshowid\", \"showtitle\", \"season\", \"episode\", \"art\", \"year\", \"plot\", \"rating\", \"runtime\", \"firstaired\", \"resume\", \"lastplayed\"], \"limits\": { \"end\": " + MAX_WATCH_NEXT + " } }, \"id\": \"1\" }";
+
+  private String RETRIEVE_INPROGRESS_TVSHOWS =
+          "{ \"jsonrpc\": \"2.0\", \"method\": \"VideoLibrary.GetTVShows\", \"params\": { \"filter\": { \"field\": \"inprogress\", \"operator\": \"true\", \"value\": \"\" }, \"properties\" : [\"lastplayed\"], \"sort\": { \"method\": \"lastplayed\", \"order\": \"descending\" }, \"limits\": { \"end\": " + MAX_WATCH_NEXT + " } }, \"id\": \"1\" }";
 
   private String GET_PVR_CLIENTS =
           "{ \"jsonrpc\": \"2.0\", \"method\": \"Addons.GetAddons\", \"params\": { \"type\" : \"kodi.pvrclient\", \"enabled\" : true }, \"id\": \"1\" }";
 
-  private String GET_PARENTAL_CONTROL =
-          "{ \"jsonrpc\": \"2.0\", \"method\": \"Settings.GetSettingValue\", \"params\": { \"setting\" : \"pvrparental.enabled\" }, \"id\": \"1\" }";
+  private String GET_SETTING_VALUE =
+          "{ \"jsonrpc\": \"2.0\", \"method\": \"Settings.GetSettingValue\", \"params\": { \"setting\" : \"%s\" }, \"id\": \"1\" }";
 
   private NotificationManager mNotificationManager;
   private final Context mContext;
@@ -811,7 +823,7 @@ public class XBMCJsonRPC
     {
       Intent detailsIntent = new Intent(ctx, Splash.class);
       detailsIntent.setAction(Intent.ACTION_VIEW);
-      detailsIntent.setData(Uri.parse("videodb://movies/titles/" + movie.get("movieid").getAsString() + "?showinfo=true"));
+      detailsIntent.setData(Uri.parse("videodb://movies/titles/" + movie.get("movieid").getAsString()));
       //detailsIntent.putExtra(MovieDetailsActivity.MOVIE, movie);
       //detailsIntent.putExtra(MovieDetailsActivity.NOTIFICATION_ID, id);
 
@@ -828,8 +840,8 @@ public class XBMCJsonRPC
     try
     {
       Intent detailsIntent = new Intent(ctx, Splash.class);
-      detailsIntent.setAction(Intent.ACTION_GET_CONTENT);
-      detailsIntent.setData(Uri.parse("videodb://tvshows/titles/" + tvshow.get("tvshowid").getAsString() + "/"));
+      detailsIntent.setAction(Intent.ACTION_VIEW);
+      detailsIntent.setData(Uri.parse("videodb://tvshows/titles/" + tvshow.get("tvshowid").getAsString() + "/?resume=true"));
 
       return PendingIntent.getActivity(ctx, 0, detailsIntent, PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     } catch (Exception e)
@@ -844,7 +856,7 @@ public class XBMCJsonRPC
     try
     {
       Intent detailsIntent = new Intent(ctx, Splash.class);
-      detailsIntent.setAction(Intent.ACTION_GET_CONTENT);
+      detailsIntent.setAction(Intent.ACTION_VIEW);
       detailsIntent.setData(Uri.parse("musicdb://albums/" + album.get("albumid").getAsString() + "/"));
 
       return PendingIntent.getActivity(ctx, 0, detailsIntent, PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -928,7 +940,7 @@ public class XBMCJsonRPC
         med.setBackgroundImageUrl(getImageUrl(fanart));
       }
 
-      med.setXbmcUrl("videodb://movies/titles/" + details.get("movieid").getAsString() + "?showinfo=true");
+      med.setXbmcUrl("videodb://movies/titles/" + details.get("movieid").getAsString());
       med.setCategory(Media.MEDIA_TYPE_MOVIE);
 
       med.setYear(details.get("year").getAsString());
@@ -976,7 +988,8 @@ public class XBMCJsonRPC
       {
         med.setBackgroundImageUrl(getImageUrl(fanart));
       }
-      med.setXbmcUrl("videodb://tvshows/titles/" + details.get("tvshowid").getAsInt() + "/");
+      // The show continues from its next episode
+      med.setXbmcUrl("videodb://tvshows/titles/" + details.get("tvshowid").getAsInt() + "/?resume=true");
       med.setCategory(Media.MEDIA_TYPE_TVSHOW);
 
       med.setYear(details.get("year").getAsString());
@@ -1014,7 +1027,7 @@ public class XBMCJsonRPC
         med.setBackgroundImageUrl(getImageUrl(fanart));
       }
 
-      med.setXbmcUrl("videodb://tvshows/titles/" + details.get("tvshowid").getAsInt() + "/" + details.get("episodeid").getAsInt() + "?showinfo=true");
+      med.setXbmcUrl(getEpisodeUrl(details));
 /*
       String url = getDownloadUrl(details.get("file").getAsString());
       if (!url.isEmpty())
@@ -1455,15 +1468,31 @@ public class XBMCJsonRPC
   }
 
   /**
-   * @return whether parental control is on, null if that can't be read
+   * @return the value of the setting, null if it can't be read
    */
-  private Boolean isParentalControlEnabled()
+  private Boolean getBooleanSetting(String id)
   {
-    JsonObject rep = request_object(GET_PARENTAL_CONTROL);
+    JsonObject rep = request_object(String.format(GET_SETTING_VALUE, id));
     if (rep == null || !rep.has("result"))
       return null;
 
     return rep.getAsJsonObject("result").get("value").getAsBoolean();
+  }
+
+  /**
+   * @return whether parental control is on, null if that can't be read
+   */
+  private Boolean isParentalControlEnabled()
+  {
+    return getBooleanSetting("pvrparental.enabled");
+  }
+
+  /**
+   * @return whether Watch Next may have programs, null if that can't be read
+   */
+  public Boolean isWatchNextEnabled()
+  {
+    return getBooleanSetting("services.watchnext");
   }
 
   private List<Media> getRecentTVChannels()
@@ -1519,11 +1548,11 @@ public class XBMCJsonRPC
     return unlocked;
   }
 
-  private List<Media> getRecentRecordings()
+  private List<JsonObject> getRecordings(boolean toResume, int count)
   {
     JsonObject rep = request_object(RETRIEVE_RECORDINGS);
     if (rep == null || !rep.has("result"))
-      return hasPVRClients() ? null : new ArrayList<Media>();
+      return hasPVRClients() ? null : new ArrayList<JsonObject>();
 
     final Boolean hideLocked = isParentalControlEnabled();
     if (hideLocked == null)
@@ -1537,15 +1566,16 @@ public class XBMCJsonRPC
         return null;
     }
 
-    List<Media> medias = new ArrayList<Media>();
+    List<JsonObject> results = new ArrayList<JsonObject>();
     JsonArray recordings = rep.getAsJsonObject("result").getAsJsonArray("recordings");
-    for (int i = 0; recordings != null && i < recordings.size() && medias.size() < MAX_ITEMS; ++i)
+    for (int i = 0; recordings != null && i < recordings.size() && results.size() < count; ++i)
     {
       JsonObject recording = recordings.get(i).getAsJsonObject();
       String channel = recording.get("clientid").getAsString() + "_" + recording.get("channeluid").getAsString();
       if (recording.get("radio").getAsBoolean() || recording.get("isdeleted").getAsBoolean()
               || recording.get("playcount").getAsInt() > 0
-              || (unlocked != null && !unlocked.contains(channel)))
+              || (unlocked != null && !unlocked.contains(channel))
+              || (toResume && getResumePosition(recording) == 0))
         continue;
 
       rep = request_object(
@@ -1553,12 +1583,151 @@ public class XBMCJsonRPC
       if (rep == null || !rep.has("result"))
         return null;
 
-      Media med = createRecordingFromJson(rep.getAsJsonObject("result").getAsJsonObject("recordingdetails"));
+      results.add(rep.getAsJsonObject("result").getAsJsonObject("recordingdetails"));
+    }
+
+    return results;
+  }
+
+  private List<Media> getRecentRecordings()
+  {
+    List<JsonObject> recordings = getRecordings(false, MAX_ITEMS);
+    if (recordings == null)
+      return null;
+
+    List<Media> medias = new ArrayList<Media>();
+    for (JsonObject details : recordings)
+    {
+      Media med = createRecordingFromJson(details);
       if (med != null)
         medias.add(med);
     }
 
     return medias;
+  }
+
+  /**
+   * @return the recordings to resume, null if they can't be read now
+   */
+  public List<Media> getRecordingsToResume()
+  {
+    List<Media> medias = new ArrayList<Media>();
+
+    try
+    {
+      List<JsonObject> recordings = getRecordings(true, MAX_WATCH_NEXT);
+      if (recordings == null)
+        return null;
+
+      for (JsonObject details : recordings)
+      {
+        // When a recording was played isn't known
+        Media med = createRecordingFromJson(details);
+        if (med != null)
+          addToWatchNext(medias, med, med.getXbmcUrl(), details, getTime(details, "starttime", ZoneOffset.UTC));
+      }
+    }
+    catch (Exception e)
+    {
+      e.printStackTrace();
+      return null;
+    }
+
+    return medias;
+  }
+
+  /**
+   * @return the movies and episodes Kodi lists to watch next, null if they can't be read now
+   */
+  public List<Media> getWatchNext()
+  {
+    List<Media> medias = new ArrayList<Media>();
+
+    try
+    {
+      JsonArray items = getResults(RETRIEVE_WATCH_NEXT, "files");
+      JsonArray tvShows = getResults(RETRIEVE_INPROGRESS_TVSHOWS, "tvshows");
+      if (items == null || tvShows == null)
+        return null;
+
+      final ZoneId zone = ZoneId.systemDefault();
+
+      // An episode is as recent as its show
+      HashMap<Integer, Long> showsLastPlayed = new HashMap<Integer, Long>();
+      for (JsonElement tvShow : tvShows)
+      {
+        JsonObject details = tvShow.getAsJsonObject();
+        showsLastPlayed.put(details.get("tvshowid").getAsInt(), getTime(details, "lastplayed", zone));
+      }
+
+      for (JsonElement item : items)
+      {
+        JsonObject details = item.getAsJsonObject();
+        String type = details.get("type").getAsString();
+        if (type.equals("movie"))
+        {
+          details.add("movieid", details.get("id"));
+          addToWatchNext(medias, createMovieFromJson(details),
+                  "videodb://movies/titles/" + details.get("movieid").getAsInt(), details,
+                  getTime(details, "lastplayed", zone));
+        }
+        else if (type.equals("episode"))
+        {
+          details.add("episodeid", details.get("id"));
+          Long showLastPlayed = showsLastPlayed.get(details.get("tvshowid").getAsInt());
+          addToWatchNext(medias, createTVEpisodeFromJson(details), getEpisodeUrl(details), details,
+                  showLastPlayed != null ? showLastPlayed : getTime(details, "lastplayed", zone));
+        }
+      }
+    }
+    catch (Exception e)
+    {
+      e.printStackTrace();
+      return null;
+    }
+
+    return medias;
+  }
+
+  private void addToWatchNext(List<Media> medias, Media med, String url, JsonObject details, long lastPlayed)
+  {
+    if (med == null)
+      return;
+
+    med.setXbmcUrl(url + "?resume=true");
+    med.setResumePosition(getResumePosition(details));
+    med.setLastPlayed(lastPlayed);
+    medias.add(med);
+  }
+
+  private JsonArray getResults(String request, String name)
+  {
+    JsonObject rep = request_object(request);
+    if (rep == null || !rep.has("result"))
+      return null;
+
+    JsonArray results = rep.getAsJsonObject("result").getAsJsonArray(name);
+    return results != null ? results : new JsonArray();
+  }
+
+  private String getEpisodeUrl(JsonObject details)
+  {
+    return "videodb://tvshows/titles/" + details.get("tvshowid").getAsInt() + "/"
+            + details.get("season").getAsInt() + "/" + details.get("episodeid").getAsInt();
+  }
+
+  private int getResumePosition(JsonObject details)
+  {
+    return (int) (details.getAsJsonObject("resume").get("position").getAsDouble() * 1000);
+  }
+
+  private long getTime(JsonObject details, String key, ZoneId zone)
+  {
+    String time = details.get(key).getAsString();
+    if (time.isEmpty())
+      return 0;
+
+    return LocalDateTime.parse(time.replace(' ', 'T')).atZone(zone).toInstant().toEpochMilli();
   }
 
   private String getDetailsRequest(String mediaType)
