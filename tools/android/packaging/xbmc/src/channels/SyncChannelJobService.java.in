@@ -205,6 +205,8 @@ public class SyncChannelJobService extends JobService
 
       addChannel(R.string.recently_added_movies_channel, getUnwatchedUrl("videodb://recentlyaddedmovies/", "movies"), subscriptions, freshsubscriptions);
       addChannel(R.string.recently_added_episodes_channel, getUnwatchedUrl("videodb://recentlyaddedepisodes/", "episodes"), subscriptions, freshsubscriptions);
+      // Played or not, as music is played again
+      addChannel(R.string.recently_added_albums_channel, "musicdb://recentlyaddedalbums/", subscriptions, freshsubscriptions);
       addChannel(R.string.recently_played_channels_channel, "pvr://channels/tv/*?view=lastplayed", subscriptions, freshsubscriptions);
       addChannel(R.string.recent_recordings_channel, "pvr://recordings/tv/active/?view=flat", subscriptions, freshsubscriptions);
 
