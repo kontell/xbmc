@@ -421,6 +421,7 @@ template<typename T>
 void GetGetRecordingsSubDirectories(const CPVRRecordingsPath& recParentPath,
                                     const std::vector<std::shared_ptr<CPVRRecording>>& recordings,
                                     const CByClientAndProviderFilter<T>& byClientAndProviderFilter,
+                                    bool unwatchedOnly,
                                     CFileItemList& results)
 {
   // Only active recordings are fetched to provide sub directories.
@@ -431,6 +432,9 @@ void GetGetRecordingsSubDirectories(const CPVRRecordingsPath& recParentPath,
   for (const auto& recording : recordings)
   {
     if (byClientAndProviderFilter.Filter(recording))
+      continue;
+
+    if (unwatchedOnly && recording->GetPlayCount() > 0)
       continue;
 
     if (recording->IsDeleted())
@@ -564,8 +568,11 @@ class CPVRRecordingFoldersInProgressEpisodesCountJob : public CJob
 {
 public:
   CPVRRecordingFoldersInProgressEpisodesCountJob(
-      const CFileItemList& folders, const std::vector<std::shared_ptr<CPVRRecording>>& recordings)
-    : m_recordings(recordings)
+      const CFileItemList& folders,
+      const std::vector<std::shared_ptr<CPVRRecording>>& recordings,
+      bool unwatchedOnly)
+    : m_recordings(recordings),
+      m_unwatchedOnly(unwatchedOnly)
   {
     // Take a copy of original items; do not manipulate them directly (CFileItem is not threadsafe).
     m_folders.Copy(folders);
@@ -597,6 +604,7 @@ public:
         if (recording->IsDeleted() != recPath.IsDeleted() ||
             recording->IsRadio() != recPath.IsRadio() ||
             byClientAndProviderFilter.Filter(recording) ||
+            (m_unwatchedOnly && recording->GetPlayCount() > 0) ||
             !IsDirectoryMember(directory, recording->Directory(), true))
           continue;
 
@@ -618,6 +626,7 @@ public:
 private:
   CFileItemList m_folders;
   std::vector<std::shared_ptr<CPVRRecording>> m_recordings;
+  bool m_unwatchedOnly{false};
 };
 } // unnamed namespace
 
@@ -654,18 +663,23 @@ bool CPVRGUIDirectory::GetRecordingsDirectory(CFileItemList& results) const
     // Filter by client id/provider id ?
     const CByClientAndProviderFilter<CPVRRecording> byClientAndProviderFilter{m_url};
 
+    // Leave out watched recordings, and folders without an unwatched one ?
+    const bool unwatchedOnly{m_url.GetOption("unwatched") == "true"};
+
     // Get the directory structure if in non-flatten mode
     // Deleted view is always flatten. So only for an active view
     const std::string strDirectory = recPath.GetUnescapedDirectoryPath();
     if (!recPath.IsDeleted() && bGrouped)
-      GetGetRecordingsSubDirectories(recPath, recordings, byClientAndProviderFilter, results);
+      GetGetRecordingsSubDirectories(recPath, recordings, byClientAndProviderFilter, unwatchedOnly,
+                                     results);
 
     if (!results.IsEmpty())
     {
       // Update folders in-progress episodes count asynchronously, as this can involve
       // many PVR backend calls (one per recording), due to PVR add-on API limitations.
       CServiceBroker::GetJobManager()->AddJob(
-          new CPVRRecordingFoldersInProgressEpisodesCountJob(results, recordings), nullptr);
+          new CPVRRecordingFoldersInProgressEpisodesCountJob(results, recordings, unwatchedOnly),
+          nullptr);
     }
 
     // get all files of the current directory or recursively all files starting at the current directory if in flatten mode
@@ -675,6 +689,9 @@ bool CPVRGUIDirectory::GetRecordingsDirectory(CFileItemList& results) const
       // Omit recordings not matching criteria
 
       if (byClientAndProviderFilter.Filter(recording))
+        continue;
+
+      if (unwatchedOnly && recording->GetPlayCount() > 0)
         continue;
 
       if (recording->IsDeleted() != recPath.IsDeleted() ||
