@@ -9,6 +9,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.UUID;
 
@@ -153,24 +154,11 @@ public class XBMCJsonRPC
   private String RETRIEVE_RECORDING_DETAILS =
           "{ \"jsonrpc\": \"2.0\", \"method\": \"PVR.GetRecordingDetails\", \"params\": { \"recordingid\": %s, \"properties\" : [\"title\", \"showtitle\", \"season\", \"episode\", \"plot\", \"art\", \"runtime\", \"starttime\", \"file\", \"resume\"] }, \"id\": \"1\" }";
 
-  private String RETRIEVE_INPROGRESS_MOVIES =
-          "{ \"jsonrpc\": \"2.0\", \"method\": \"VideoLibrary.GetMovies\", \"params\": { \"filter\": { \"field\": \"inprogress\", \"operator\": \"true\", \"value\": \"\" }, \"properties\" : [\"title\", \"art\", \"year\", \"runtime\", \"plot\", \"rating\", \"resume\", \"lastplayed\"], \"sort\": { \"method\": \"lastplayed\", \"order\": \"descending\" }, \"limits\": { \"end\": " + MAX_WATCH_NEXT + " } }, \"id\": \"1\" }";
-
-  private String RETRIEVE_INPROGRESS_EPISODES =
-          "{ \"jsonrpc\": \"2.0\", \"method\": \"VideoLibrary.GetEpisodes\", \"params\": { \"filter\": { \"field\": \"inprogress\", \"operator\": \"true\", \"value\": \"\" }, " + EPISODE_PROPERTIES + ", \"sort\": { \"method\": \"lastplayed\", \"order\": \"descending\" }, \"limits\": { \"end\": " + MAX_WATCH_NEXT + " } }, \"id\": \"1\" }";
+  private String RETRIEVE_WATCH_NEXT =
+          "{ \"jsonrpc\": \"2.0\", \"method\": \"Files.GetDirectory\", \"params\": { \"directory\": \"videodb://watchnext/\", \"media\": \"video\", \"properties\" : [\"title\", \"tvshowid\", \"showtitle\", \"season\", \"episode\", \"art\", \"year\", \"plot\", \"rating\", \"runtime\", \"firstaired\", \"resume\", \"lastplayed\"], \"limits\": { \"end\": " + MAX_WATCH_NEXT + " } }, \"id\": \"1\" }";
 
   private String RETRIEVE_INPROGRESS_TVSHOWS =
-          "{ \"jsonrpc\": \"2.0\", \"method\": \"VideoLibrary.GetTVShows\", \"params\": { \"filter\": { \"field\": \"inprogress\", \"operator\": \"true\", \"value\": \"\" }, \"sort\": { \"method\": \"lastplayed\", \"order\": \"descending\" }, \"limits\": { \"end\": " + MAX_WATCH_NEXT + " } }, \"id\": \"1\" }";
-
-  private String RETRIEVE_LAST_EPISODE =
-          "{ \"jsonrpc\": \"2.0\", \"method\": \"VideoLibrary.GetEpisodes\", \"params\": { \"tvshowid\": %s, \"filter\": { \"field\": \"playcount\", \"operator\": \"greaterthan\", \"value\": \"0\" }, \"properties\" : [\"season\", \"episode\", \"lastplayed\"], \"sort\": { \"method\": \"lastplayed\", \"order\": \"descending\" }, \"limits\": { \"end\": 1 } }, \"id\": \"1\" }";
-
-  private String RETRIEVE_NEXT_EPISODE =
-          "{ \"jsonrpc\": \"2.0\", \"method\": \"VideoLibrary.GetEpisodes\", \"params\": { \"tvshowid\": %1$s, \"filter\": { \"and\": [ "
-                  + "{ \"field\": \"playcount\", \"operator\": \"is\", \"value\": \"0\" }, "
-                  + "{ \"or\": [ { \"field\": \"season\", \"operator\": \"greaterthan\", \"value\": \"%2$s\" }, "
-                  + "{ \"and\": [ { \"field\": \"season\", \"operator\": \"is\", \"value\": \"%2$s\" }, { \"field\": \"episode\", \"operator\": \"greaterthan\", \"value\": \"%3$s\" } ] } ] } ] }, "
-                  + EPISODE_PROPERTIES + ", \"sort\": { \"method\": \"episode\", \"order\": \"ascending\" }, \"limits\": { \"end\": 1 } }, \"id\": \"1\" }";
+          "{ \"jsonrpc\": \"2.0\", \"method\": \"VideoLibrary.GetTVShows\", \"params\": { \"filter\": { \"field\": \"inprogress\", \"operator\": \"true\", \"value\": \"\" }, \"properties\" : [\"lastplayed\"], \"sort\": { \"method\": \"lastplayed\", \"order\": \"descending\" }, \"limits\": { \"end\": " + MAX_WATCH_NEXT + " } }, \"id\": \"1\" }";
 
   private String GET_PVR_CLIENTS =
           "{ \"jsonrpc\": \"2.0\", \"method\": \"Addons.GetAddons\", \"params\": { \"type\" : \"kodi.pvrclient\", \"enabled\" : true }, \"id\": \"1\" }";
@@ -1654,8 +1642,7 @@ public class XBMCJsonRPC
   }
 
   /**
-   * @return the movies and episodes to resume, and the next episodes of the shows being watched, null
-   * if they can't be read now
+   * @return the movies and episodes Kodi lists to watch next, null if they can't be read now
    */
   public List<Media> getWatchNext()
   {
@@ -1663,56 +1650,39 @@ public class XBMCJsonRPC
 
     try
     {
-      JsonArray movies = getResults(RETRIEVE_INPROGRESS_MOVIES, "movies");
-      JsonArray episodes = getResults(RETRIEVE_INPROGRESS_EPISODES, "episodes");
+      JsonArray items = getResults(RETRIEVE_WATCH_NEXT, "files");
       JsonArray tvShows = getResults(RETRIEVE_INPROGRESS_TVSHOWS, "tvshows");
-      if (movies == null || episodes == null || tvShows == null)
+      if (items == null || tvShows == null)
         return null;
 
       final ZoneId zone = ZoneId.systemDefault();
 
-      for (JsonElement movie : movies)
-      {
-        JsonObject details = movie.getAsJsonObject();
-        addToWatchNext(medias, createMovieFromJson(details),
-                "videodb://movies/titles/" + details.get("movieid").getAsInt(), details,
-                getTime(details, "lastplayed", zone));
-      }
-
-      HashSet<Integer> resumedTVShows = new HashSet<Integer>();
-      for (JsonElement episode : episodes)
-      {
-        JsonObject details = episode.getAsJsonObject();
-        resumedTVShows.add(details.get("tvshowid").getAsInt());
-        addToWatchNext(medias, createTVEpisodeFromJson(details), getEpisodeUrl(details), details,
-                getTime(details, "lastplayed", zone));
-      }
-
+      // An episode is as recent as its show
+      HashMap<Integer, Long> showsLastPlayed = new HashMap<Integer, Long>();
       for (JsonElement tvShow : tvShows)
       {
-        int tvShowId = tvShow.getAsJsonObject().get("tvshowid").getAsInt();
-        if (resumedTVShows.contains(tvShowId))
-          continue;
+        JsonObject details = tvShow.getAsJsonObject();
+        showsLastPlayed.put(details.get("tvshowid").getAsInt(), getTime(details, "lastplayed", zone));
+      }
 
-        JsonArray last = getResults(String.format(RETRIEVE_LAST_EPISODE, tvShowId), "episodes");
-        if (last == null)
-          return null;
-        if (last.size() == 0)
-          continue;
-
-        JsonObject lastDetails = last.get(0).getAsJsonObject();
-        JsonArray next = getResults(
-                String.format(RETRIEVE_NEXT_EPISODE, tvShowId,
-                        lastDetails.get("season").getAsInt(), lastDetails.get("episode").getAsInt()),
-                "episodes");
-        if (next == null)
-          return null;
-        if (next.size() == 0)
-          continue;
-
-        JsonObject details = next.get(0).getAsJsonObject();
-        addToWatchNext(medias, createTVEpisodeFromJson(details), getEpisodeUrl(details), details,
-                getTime(lastDetails, "lastplayed", zone));
+      for (JsonElement item : items)
+      {
+        JsonObject details = item.getAsJsonObject();
+        String type = details.get("type").getAsString();
+        if (type.equals("movie"))
+        {
+          details.add("movieid", details.get("id"));
+          addToWatchNext(medias, createMovieFromJson(details),
+                  "videodb://movies/titles/" + details.get("movieid").getAsInt(), details,
+                  getTime(details, "lastplayed", zone));
+        }
+        else if (type.equals("episode"))
+        {
+          details.add("episodeid", details.get("id"));
+          Long showLastPlayed = showsLastPlayed.get(details.get("tvshowid").getAsInt());
+          addToWatchNext(medias, createTVEpisodeFromJson(details), getEpisodeUrl(details), details,
+                  showLastPlayed != null ? showLastPlayed : getTime(details, "lastplayed", zone));
+        }
       }
     }
     catch (Exception e)
