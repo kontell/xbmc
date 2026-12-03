@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<node order="35" type="folder" visible="Library.HasContent(Movies) | Library.HasContent(TVShows)">
+	<label>615</label>
+	<icon>DefaultInProgressShows.png</icon>
+	<path>videodb://watchnext/</path>
+</node>

@@ -29,6 +29,8 @@ Node OverviewChildren[] = {
     {NodeType::RECENTLY_ADDED_EPISODES, "recentlyaddedepisodes", 20387},
     {NodeType::RECENTLY_ADDED_MUSICVIDEOS, "recentlyaddedmusicvideos", 20390},
     {NodeType::INPROGRESS_TVSHOWS, "inprogresstvshows", 626},
+    {NodeType::NEXT_EPISODES, "nextepisodes", 628},
+    {NodeType::WATCH_NEXT, "watchnext", 615},
 };
 
 CDirectoryNodeOverview::CDirectoryNodeOverview(const std::string& strName, CDirectoryNode* pParent)
@@ -90,9 +92,12 @@ bool CDirectoryNodeOverview::GetContent(CFileItemList& items) const
     {
       vec.emplace_back("recentlyaddedepisodes", 20387); // Recently Added Episodes
       vec.emplace_back("inprogresstvshows", 626); // InProgress TvShows
+      vec.emplace_back("nextepisodes", 628); // Next episodes
     }
     if (hasMusicVideos)
       vec.emplace_back("recentlyaddedmusicvideos", 20390); // Recently Added Music Videos
+    if (hasMovies || hasTvShows)
+      vec.emplace_back("watchnext", 615); // Watch next
   }
   std::string path = BuildPath();
   for (unsigned int i = 0; i < vec.size(); ++i)
