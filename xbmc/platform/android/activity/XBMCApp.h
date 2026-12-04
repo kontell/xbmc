@@ -17,6 +17,7 @@
 #include "JNIXBMCMediaSession.h"
 #include "interfaces/IAnnouncer.h"
 #include "platform/xbmc.h"
+#include "settings/lib/ISettingCallback.h"
 #include "threads/CriticalSection.h"
 #include "threads/Event.h"
 #include "threads/SystemClock.h"
@@ -85,7 +86,8 @@ class CXBMCApp : public IActivityHandler,
                  public jni::CJNIMainActivity,
                  public CJNIBroadcastReceiver,
                  public ANNOUNCEMENT::IAnnouncer,
-                 public CJNISurfaceHolderCallback
+                 public CJNISurfaceHolderCallback,
+                 public ISettingCallback
 {
 public:
   static CXBMCApp& Create(ANativeActivity* nativeActivity, IInputHandler& inputhandler)
@@ -103,6 +105,9 @@ public:
   void OnInputEvent(const ANNOUNCEMENT::InputEvent& event) override;
   void OnPlayerEvent(const ANNOUNCEMENT::PlayerEvent& event) override;
   void OnInfoEvent(const ANNOUNCEMENT::InfoEvent& event) override;
+
+  // Implementation of ISettingCallback
+  void OnSettingChanged(const std::shared_ptr<const CSetting>& setting) override;
 
   void onReceive(CJNIIntent intent) override;
   void onNewIntent(CJNIIntent intent) override;
@@ -225,7 +230,7 @@ private:
   std::unique_ptr<jni::CJNIXBMCMainView> m_mainView;
   std::unique_ptr<jni::CJNIXBMCMediaSession> m_mediaSession;
   std::string GetFilenameFromIntent(const CJNIIntent &intent);
-  void SetPendingItem(const std::string& item);
+  void SetPendingItem(const std::string& item, bool resume = false);
   void PlayPendingItem();
 
   void run();
@@ -262,6 +267,7 @@ private:
   // An item to play once it has been loaded, and until when to wait for that
   CCriticalSection m_pendingItemMutex;
   std::string m_pendingItem;
+  bool m_resumePendingItem{false};
   XbmcThreads::EndTime<> m_pendingItemTimeout;
 
   std::shared_ptr<CNativeWindow> m_window;
