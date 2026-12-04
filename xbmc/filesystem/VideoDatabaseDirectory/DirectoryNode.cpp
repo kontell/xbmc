@@ -8,6 +8,7 @@
 
 #include "DirectoryNode.h"
 
+#include "DirectoryNodeWatchNext.h"
 #include "DirectoryNodeEpisodes.h"
 #include "DirectoryNodeGrouped.h"
 #include "DirectoryNodeInProgressTvShows.h"
@@ -15,6 +16,7 @@
 #include "DirectoryNodeMovieAssets.h"
 #include "DirectoryNodeMoviesOverview.h"
 #include "DirectoryNodeMusicVideosOverview.h"
+#include "DirectoryNodeNextEpisodes.h"
 #include "DirectoryNodeOverview.h"
 #include "DirectoryNodeRecentlyAddedEpisodes.h"
 #include "DirectoryNodeRecentlyAddedMovies.h"
@@ -134,6 +136,10 @@ CDirectoryNode* CDirectoryNode::CreateNode(NodeType Type,
       return new CDirectoryNodeRecentlyAddedMusicVideos(strName, pParent);
     case NodeType::INPROGRESS_TVSHOWS:
       return new CDirectoryNodeInProgressTvShows(strName, pParent);
+    case NodeType::NEXT_EPISODES:
+      return new CDirectoryNodeNextEpisodes(strName, pParent);
+    case NodeType::WATCH_NEXT:
+      return new CDirectoryNodeWatchNext(strName, pParent);
     case NodeType::TITLE_MUSICVIDEOS:
       return new CDirectoryNodeTitleMusicVideos(strName, pParent);
     case NodeType::MOVIE_ASSET_TYPES:
