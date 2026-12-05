@@ -62,6 +62,11 @@ namespace KODI::VIDEO
   struct SScanSettings;
 }
 
+namespace XFILE
+{
+enum class PluginItemExists;
+}
+
 /*!
  * \brief The details an edit changed, as passed to CVideoDatabase::UpdateDetailsForMovie.
  */
@@ -1489,6 +1494,10 @@ protected:
   //! \brief Adds the play state a file's row holds to \p details, which say what the file is
   static void AddFilePlayState(const CVideoInfoTag& file, CVideoInfoTag& details);
 
+  //! Asks the plugin whether an item of its library exists
+  virtual XFILE::PluginItemExists CheckPluginItemExists(const std::string& content,
+                                                        const std::string& path) const;
+
   int AddNewMovie(CVideoInfoTag& details);
   int AddNewMusicVideo(CVideoInfoTag& details);
 
@@ -1769,8 +1778,12 @@ private:
    */
   std::string GetSafeFile(const std::string &dir, const std::string &name) const;
 
-  std::vector<int> CleanMediaType(KODI::MEDIA::TYPE mediaType, const std::string &cleanableFileIDs,
-                                  std::map<int, bool> &pathsDeleteDecisions, std::string &deletedFileIDs, bool silent);
+  std::vector<int> CleanMediaType(KODI::MEDIA::TYPE mediaType,
+                                  const std::string& cleanableFileIDs,
+                                  const std::set<int>& decidedFileIDs,
+                                  std::map<int, bool>& pathsDeleteDecisions,
+                                  std::string& deletedFileIDs,
+                                  bool silent);
 
   static void AnnounceRemove(KODI::MEDIA::TYPE content, int id, bool scanning = false);
 
