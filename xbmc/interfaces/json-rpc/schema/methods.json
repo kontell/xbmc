@@ -6328,6 +6328,22 @@
     ],
     "returns": "string"
   },
+  "VideoLibrary.RemoveMovieSet": {
+    "type": "method",
+    "description": "Removes the given movie set from the library. Its movies stay, outside any set",
+    "transport": "Response",
+    "permission": "RemoveData",
+    "params": [
+      {
+        "name": "setid",
+        "required": true,
+        "schema": {
+          "$ref": "#/$defs/Library.Id"
+        }
+      }
+    ],
+    "returns": "string"
+  },
   "VideoLibrary.Scan": {
     "type": "method",
     "description": "Scans the video sources for new library items",
