@@ -156,6 +156,7 @@ protected:
   bool m_opened = false;
   bool m_needSecureDecoder = false;
   int m_codecControlFlags;
+  int m_dropsInARow{0};
   std::atomic<int> m_state{0};
 
   std::shared_ptr<jni::CJNIXBMCVideoView> m_jnivideoview;
