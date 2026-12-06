@@ -1,0 +1,66 @@
+package @APP_PACKAGE@;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Build;
+import android.os.IBinder;
+import android.util.Log;
+
+// ShutdownService
+//
+// Keeps the main process in the foreground while the native side shuts down
+// after the activity is gone. Otherwise Android's cached app freezer can stop
+// the process partway, so it never exits and RestartActivity waits for it
+// forever. The service ends with the process. As a short service, Android 14
+// and later end it with an ANR if the process is still there after about three
+// minutes.
+
+public class ShutdownService extends Service
+{
+  private static final String TAG = "@APP_NAME@";
+  private static final String CHANNEL_ID = "shutdown";
+  private static final int NOTIFICATION_ID = 1;
+
+  public static void start(Context context)
+  {
+    // The cached app freezer came with Android 11
+    if (Build.VERSION.SDK_INT < 30)
+      return;
+
+    try
+    {
+      context.startForegroundService(new Intent(context, ShutdownService.class));
+    }
+    catch (IllegalStateException e)
+    {
+      // Android 12 and later refuse it while the app is in the background
+      Log.w(TAG, "ShutdownService: not started: " + e.getMessage());
+    }
+  }
+
+  @Override
+  public int onStartCommand(Intent intent, int flags, int startId)
+  {
+    NotificationManager manager = getSystemService(NotificationManager.class);
+    manager.createNotificationChannel(new NotificationChannel(
+        CHANNEL_ID, getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW));
+
+    Notification notification = new Notification.Builder(this, CHANNEL_ID)
+                                    .setSmallIcon(R.drawable.notif_icon)
+                                    .setContentTitle(getString(R.string.app_name))
+                                    .build();
+    startForeground(NOTIFICATION_ID, notification);
+
+    return START_NOT_STICKY;
+  }
+
+  @Override
+  public IBinder onBind(Intent intent)
+  {
+    return null;
+  }
+}
