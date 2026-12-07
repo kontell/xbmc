@@ -475,6 +475,14 @@
           </constraints>
           <control type="spinner" format="string" />
         </setting>
+        <setting id="musicplayer.restoreplaylistaftervideo" type="boolean" parent="musicplayer.playlisthistorysize" label="40884" help="40885">
+          <level>1</level>
+          <default>false</default>
+          <dependencies>
+            <dependency type="enable" setting="musicplayer.playlisthistorysize" operator="!is">0</dependency>
+          </dependencies>
+          <control type="toggle" />
+        </setting>
         <setting id="musicplayer.restoreplaylistpaused" type="boolean" parent="musicplayer.playlisthistorysize" label="40879" help="40880">
           <level>1</level>
           <default>false</default>
