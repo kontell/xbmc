@@ -178,6 +178,9 @@ public:
   /*! \brief The music playlists that were replaced, interrupted or stopped. */
   CPlayListHistory& GetHistory() { return *m_history; }
 
+  /*! \brief Load the history kept in a profile folder, as many playlists as the profile keeps. */
+  void LoadHistory(const std::string& folder);
+
   /*! \brief Save the music playlist to the history if it is being played.
    Called where this player is about to forget it, and by the application before
    it closes the player, whose time is gone once it has.
@@ -188,8 +191,10 @@ public:
   /*! \brief Replace the music playlist with one from the history and play it
    from where it was left.
    \param entry The history entry.
+   \param startPaused Pause once playback has started.
+   \param fromTrackStart Start the track at the beginning rather than the saved second.
    */
-  bool RestorePlaylist(const CPlayListHistoryEntry& entry);
+  bool RestorePlaylist(const CPlayListHistoryEntry& entry, bool startPaused, bool fromTrackStart);
 
 protected:
   /*! \brief Returns true if the given is set to repeat all
@@ -216,6 +221,7 @@ protected:
   int m_iCurrentSong;
   Id m_iCurrentPlayList{Id::TYPE_NONE};
   std::atomic<bool> m_musicPlaylistLive{false};
+  bool m_pauseWhenStarted{false};
   std::unique_ptr<CPlayListHistory> m_history;
   CPlayList* m_PlaylistMusic;
   CPlayList* m_PlaylistVideo;
