@@ -12,6 +12,7 @@
 #include "playlists/PlayListTypes.h"
 
 #include <optional>
+#include <string>
 
 class CFileItem;
 class CFileItemList;
@@ -24,6 +25,12 @@ bool IsPlayList(const CFileItem& item);
 
 //! \brief Check whether an item is a smart playlist.
 bool IsSmartPlayList(const CFileItem& item);
+
+/*!
+ * \brief The name a saved playlist goes by: a smart playlist's own, or a playlist file's name
+ * without its extension. Empty for any other item, a stream included.
+ */
+std::string GetSavedPlayListName(const CFileItem& item);
 
 /*!
  * \brief The playlist for items nobody named one for: Video if any of them is video, else Audio if

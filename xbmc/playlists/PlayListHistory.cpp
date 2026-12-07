@@ -80,6 +80,8 @@ int CPlayListHistoryEntry::Unplayed() const
 
 std::string CPlayListHistoryEntry::Title() const
 {
+  if (!name.empty())
+    return name;
   if (tracks.empty())
     return StringUtils::Format("0 {}", Localized(36921));
 
@@ -302,6 +304,7 @@ CPlayListHistoryEntry CPlayListHistoryEntry::FromPlayList(const CPlayList& playl
   entry.seconds = std::max(0.0, seconds);
   entry.playedThrough = playedThrough;
   entry.saved = CDateTime::GetCurrentDateTime();
+  entry.name = playlist.GetName();
   return entry;
 }
 
@@ -389,6 +392,7 @@ void CPlayListHistory::Store::Load()
     entry.seconds = node->DoubleAttribute("seconds", 0.0);
     entry.playedThrough = node->BoolAttribute("playedthrough", false);
     entry.saved.SetFromDBDateTime(XMLUtils::GetAttribute(node, "saved"));
+    entry.name = XMLUtils::GetAttribute(node, "name");
     for (const tinyxml2::XMLElement* trackNode = node->FirstChildElement("track"); trackNode;
          trackNode = trackNode->NextSiblingElement("track"))
     {
@@ -445,6 +449,8 @@ bool CPlayListHistory::Store::Save(const std::string& file, const Entries& entri
   {
     tinyxml2::XMLElement* node = doc.NewElement("playlist");
     node->SetAttribute("saved", entry->saved.GetAsDBDateTime().c_str());
+    if (!entry->name.empty())
+      node->SetAttribute("name", entry->name.c_str());
     node->SetAttribute("position", entry->position);
     node->SetAttribute("seconds", StringUtils::Format("{:.3f}", entry->seconds).c_str());
     node->SetAttribute("playedthrough", entry->playedThrough);

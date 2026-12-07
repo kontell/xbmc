@@ -677,6 +677,7 @@ void AddItemToPlayListAndPlay(const std::shared_ptr<CFileItem>& itemToQueue,
 
   // figure out where to start playback
   PLAYLIST::CPlayList& playList = playlistPlayer.GetPlaylist(PLAYLIST::Id::TYPE_MUSIC);
+  playList.SetName(PLAYLIST::GetSavedPlayListName(*itemToQueue));
   int pos = 0;
   if (itemToPlay)
   {

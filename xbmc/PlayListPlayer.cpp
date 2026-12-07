@@ -894,6 +894,7 @@ bool CPlayListPlayer::RestorePlaylist(const CPlayListHistoryEntry& entry)
   // Add() reshuffles a shuffled list, which would lose the saved order.
   SetShuffle(Id::TYPE_MUSIC, false);
   Add(Id::TYPE_MUSIC, items);
+  GetPlaylist(Id::TYPE_MUSIC).SetName(entry.name);
   SetCurrentPlaylist(Id::TYPE_MUSIC);
 
   const bool hasIcon = CServiceBroker::GetGUI()->GetTextureManager().HasTexture(
