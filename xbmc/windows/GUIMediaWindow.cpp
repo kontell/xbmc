@@ -1644,6 +1644,9 @@ bool CGUIMediaWindow::OnPlayAndQueueMedia(const CFileItemPtr& item, const std::s
     CServiceBroker::GetPlaylistPlayer().ClearPlaylist(playlistId);
     CServiceBroker::GetPlaylistPlayer().Reset();
     CServiceBroker::GetPlaylistPlayer().Add(playlistId, playlist);
+    CServiceBroker::GetPlaylistPlayer()
+        .GetPlaylist(playlistId)
+        .SetName(PLAYLIST::GetSavedPlayListName(*m_vecItems));
 
     // Save current window and directory to know where the selected item was
     if (m_guiState)

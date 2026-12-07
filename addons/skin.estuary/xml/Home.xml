@@ -192,6 +192,7 @@
 							<param name="widget_header" value="$LOCALIZE[31148]"/>
 							<param name="widget_target" value="music"/>
 							<param name="list_id" value="7900"/>
+							<param name="additional_music_items" value="true"/>
 						</include>
 						<include content="WidgetListSquare" condition="Library.HasContent(music) + !Skin.HasSetting(home_no_music_recentlyplayedalbums_widget)">
 							<param name="content_path" value="musicdb://recentlyplayedalbums"/>
@@ -256,6 +257,9 @@
 						<param name="button_onclick" value="ActivateWindow(music,files)"/>
 						<param name="button_id" value="7600"/>
 						<param name="button2_onclick" value="Skin.SetBool(HomeMenuNoMusicButton)"/>
+						<param name="button3_label" value="$LOCALIZE[40873]"/>
+						<param name="button3_onclick" value="Playlist.Restore"/>
+						<param name="visible_3" value="Playlist.HasHistory"/>
 					</include>
 					<include content="WidgetScrollbar" condition="Skin.HasSetting(touchmode)">
 						<param name="scrollbar_id" value="7010"/>

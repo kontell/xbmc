@@ -41,6 +41,7 @@ public:
 
   int FindOrder(int iOrder) const;
   const std::string& GetName() const;
+  void SetName(const std::string& name);
   void Remove(const std::string& strFileName);
   void Remove(int position);
   bool Swap(int position1, int position2);
