@@ -955,6 +955,8 @@ bool CPlayListPlayer::RestorePlaylist(const CPlayListHistoryEntry& entry,
   entry.GetItems(items);
   if (items.IsEmpty())
     return false;
+  if (!g_passwordManager.IsMusicUnlocked())
+    return false;
 
   const auto [position, seconds] = entry.Start(fromTrackStart);
   const CFileItemPtr resumed = seconds > 0.0 ? items.Get(position) : nullptr;
