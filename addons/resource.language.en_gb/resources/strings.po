@@ -26746,3 +26746,21 @@ msgstr ""
 msgctxt "#40872"
 msgid "{0} + {1:d} more"
 msgstr ""
+
+#. Heading of the dialog listing the music playlists that were replaced, interrupted or stopped; also the label of a button that opens it
+#: xbmc/interfaces/builtins/PlayerBuiltins.cpp
+msgctxt "#40873"
+msgid "Restore playlist"
+msgstr ""
+
+#. Shown when no music playlist has been saved to the history yet
+#: xbmc/interfaces/builtins/PlayerBuiltins.cpp
+msgctxt "#40874"
+msgid "No playlist has been set aside yet. A playlist is saved whenever it is replaced, interrupted, stopped or played through."
+msgstr ""
+
+#. Heading of the notification shown while a playlist from the history is put back
+#: xbmc/PlayListPlayer.cpp
+msgctxt "#40875"
+msgid "Restoring playlist"
+msgstr ""
