@@ -151,7 +151,7 @@ bool CPlayListHistoryEntry::HasTracksOf(const CPlayListHistoryEntry& other) cons
 
 bool CPlayListHistoryEntry::IsRepeatOf(const CPlayListHistoryEntry& other) const
 {
-  return position == other.position &&
+  return position == other.position && playedThrough == other.playedThrough &&
          std::abs(seconds - other.seconds) < REPEAT_TOLERANCE_SECONDS && HasTracksOf(other);
 }
 

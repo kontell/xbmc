@@ -88,7 +88,10 @@ public:
   /*! \brief True when the other entry is of the same tracks in the same order. */
   bool HasTracksOf(const CPlayListHistoryEntry& other) const;
 
-  /*! \brief True when the other entry is this one captured again: same tracks, track and second. */
+  /*!
+   * \brief True when the other entry is this one captured again: same tracks, track and second,
+   * and both stopped or both played through.
+   */
   bool IsRepeatOf(const CPlayListHistoryEntry& other) const;
 
   /*!
