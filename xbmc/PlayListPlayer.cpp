@@ -15,6 +15,7 @@
 #include "PartyModeManager.h"
 #include "ServiceBroker.h"
 #include "URL.h"
+#include "Util.h"
 #include "application/Application.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
@@ -25,6 +26,7 @@
 #include "filesystem/VideoDatabaseFile.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
+#include "guilib/TextureManager.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
 #include "interfaces/AnnouncementManager.h"
@@ -41,6 +43,8 @@
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/ArtTypes.h"
+#include "utils/DefaultArt.h"
+#include "utils/ItemProperties.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
@@ -860,6 +864,53 @@ void CPlayListPlayer::RecordMusicPlaylist(bool playedThrough)
     track.fanart = current.GetArt(ART::TYPE::FANART);
 
   m_history->Add(std::move(entry));
+}
+
+bool CPlayListPlayer::RestorePlaylist(const CPlayListHistoryEntry& entry)
+{
+  CFileItemList items;
+  entry.GetItems(items);
+  if (items.IsEmpty())
+    return false;
+
+  const auto [position, seconds] = entry.Start(false);
+  const CFileItemPtr resumed = seconds > 0.0 ? items.Get(position) : nullptr;
+  const int64_t trackStart = resumed ? resumed->GetStartOffset() : 0;
+  if (resumed)
+  {
+    const int64_t offset = trackStart + CUtil::ConvertSecsToMilliSecs(seconds);
+    // PAPlayer times a cue sheet track from its own start only while the start offset is where
+    // the track starts; a bookmark into the file resumes it, as it does an audiobook chapter.
+    if (resumed->GetEndOffset() > 0 ||
+        resumed->GetProperty(ITEM::PROPERTY::ITEM_START).asInteger() > 0)
+      resumed->SetProperty(ITEM::PROPERTY::AUDIOBOOK_BOOKMARK, offset);
+    else
+      resumed->SetStartOffset(offset);
+  }
+
+  // Clearing records the playlist being replaced, so it comes before SetShuffle() reorders it.
+  ClearPlaylist(Id::TYPE_MUSIC);
+  Reset();
+  // Add() reshuffles a shuffled list, which would lose the saved order.
+  SetShuffle(Id::TYPE_MUSIC, false);
+  Add(Id::TYPE_MUSIC, items);
+  SetCurrentPlaylist(Id::TYPE_MUSIC);
+
+  const bool hasIcon = CServiceBroker::GetGUI()->GetTextureManager().HasTexture(
+      ART::DEFAULT::MUSIC_PLAYLIST_HISTORY);
+  CGUIDialogKaiToast::QueueNotification(
+      hasIcon ? ART::DEFAULT::MUSIC_PLAYLIST_HISTORY : ART::DEFAULT::ICON_INFO,
+      CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(40875), entry.Title());
+
+  const bool started = Play(position, "");
+  // The player has its own copy of the item now. The saved second is for this start only: played
+  // again, the track starts from its beginning.
+  if (resumed)
+  {
+    resumed->SetStartOffset(trackStart);
+    resumed->ClearProperty(ITEM::PROPERTY::AUDIOBOOK_BOOKMARK);
+  }
+  return started;
 }
 
 void CPlayListPlayer::Swap(Id playlistId, int indexItem1, int indexItem2)

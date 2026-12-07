@@ -30,6 +30,7 @@ namespace KODI::PLAYLIST
 {
 class CPlayList;
 class CPlayListHistory;
+class CPlayListHistoryEntry;
 
 class CPlayListPlayer : public IMsgTargetCallback,
                         public KODI::MESSAGING::IMessageTarget
@@ -183,6 +184,12 @@ public:
    \param playedThrough Whether the last item finished rather than being stopped.
    */
   void RecordMusicPlaylist(bool playedThrough = false);
+
+  /*! \brief Replace the music playlist with one from the history and play it
+   from where it was left.
+   \param entry The history entry.
+   */
+  bool RestorePlaylist(const CPlayListHistoryEntry& entry);
 
 protected:
   /*! \brief Returns true if the given is set to repeat all
