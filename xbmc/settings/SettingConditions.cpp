@@ -27,6 +27,9 @@
 #include "utils/StringUtils.h"
 #include "windowing/WinSystem.h"
 
+#ifdef TARGET_ANDROID
+#include "platform/android/activity/XBMCApp.h"
+#endif
 #ifdef TARGET_WASM
 #include "platform/wasm/MseBridge.h"
 #include "platform/wasm/TizenEmss.h"
@@ -409,6 +412,8 @@ void CSettingConditions::Initialize()
 #ifdef TARGET_ANDROID
   m_simpleConditions.emplace("has_mediacodec");
   m_simpleConditions.emplace("have_android");
+  if (CXBMCApp::supportsChannels())
+    m_simpleConditions.emplace("has_watch_next");
 #endif
 #ifdef TARGET_DARWIN
   m_simpleConditions.emplace("HasVTB");
