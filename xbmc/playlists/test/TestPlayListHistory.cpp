@@ -217,6 +217,10 @@ TEST(TestPlayListHistoryEntry, ARepeatHasTheSamePartsOfItsFiles)
   PLAYLIST::CPlayListHistoryEntry other = entry;
   other.tracks[1].startOffset = 40000;
   EXPECT_FALSE(other.IsRepeatOf(entry));
+  // A file's first cue sheet track starts where the whole file does
+  other = entry;
+  other.tracks[0].endOffset = 40000;
+  EXPECT_FALSE(other.IsRepeatOf(entry));
 }
 
 TEST(TestPlayListHistoryEntry, GetItemsPlaysOnlyTheSavedPartOfAFile)

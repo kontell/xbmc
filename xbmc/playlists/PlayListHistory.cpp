@@ -144,8 +144,9 @@ std::pair<int, double> CPlayListHistoryEntry::Start(bool fromTrackStart) const
 
 bool CPlayListHistoryEntry::HasTracksOf(const CPlayListHistoryEntry& other) const
 {
-  return std::ranges::equal(tracks, other.tracks, [](const auto& a, const auto& b)
-                            { return a.path == b.path && a.startOffset == b.startOffset; });
+  return std::ranges::equal(
+      tracks, other.tracks, [](const auto& a, const auto& b)
+      { return a.path == b.path && a.startOffset == b.startOffset && a.endOffset == b.endOffset; });
 }
 
 bool CPlayListHistoryEntry::IsRepeatOf(const CPlayListHistoryEntry& other) const
