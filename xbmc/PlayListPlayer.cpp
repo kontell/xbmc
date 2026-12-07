@@ -41,6 +41,7 @@
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "settings/AdvancedSettings.h"
+#include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "utils/ArtTypes.h"
 #include "utils/DefaultArt.h"
@@ -128,6 +129,14 @@ bool CPlayListPlayer::OnMessage(CGUIMessage &message)
   case GUI_MSG_PLAYBACK_STARTED:
     {
       m_bPlaybackStarted = true;
+      if (m_pauseWhenStarted)
+      {
+        m_pauseWhenStarted = false;
+        const auto appPlayer =
+            CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+        if (appPlayer->IsPlaying() && !appPlayer->IsPaused())
+          appPlayer->Pause();
+      }
     }
     break;
   }
@@ -821,6 +830,14 @@ void CPlayListPlayer::Remove(Id playlistId, int iPosition)
   CServiceBroker::GetGUI()->GetWindowManager().SendMessage(msg);
 }
 
+void CPlayListPlayer::LoadHistory(const std::string& folder)
+{
+  m_history->ReInit(folder);
+  // the file can hold more than the profile keeps now
+  m_history->Trim(CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+      CSettings::SETTING_MUSICPLAYER_PLAYLISTHISTORYSIZE));
+}
+
 void CPlayListPlayer::Clear()
 {
   RecordMusicPlaylist();
@@ -839,6 +856,10 @@ void CPlayListPlayer::RecordMusicPlaylist(bool playedThrough)
   if (!m_musicPlaylistLive.exchange(false))
     return;
   if (g_partyModeManager.IsEnabled())
+    return;
+  const int keep = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+      CSettings::SETTING_MUSICPLAYER_PLAYLISTHISTORYSIZE);
+  if (keep <= 0)
     return;
 
   const CPlayList& playlist = GetPlaylist(Id::TYPE_MUSIC);
@@ -863,17 +884,19 @@ void CPlayListPlayer::RecordMusicPlaylist(bool playedThrough)
   if (current.HasArt(ART::TYPE::FANART))
     track.fanart = current.GetArt(ART::TYPE::FANART);
 
-  m_history->Add(std::move(entry));
+  m_history->Add(std::move(entry), keep);
 }
 
-bool CPlayListPlayer::RestorePlaylist(const CPlayListHistoryEntry& entry)
+bool CPlayListPlayer::RestorePlaylist(const CPlayListHistoryEntry& entry,
+                                      bool startPaused,
+                                      bool fromTrackStart)
 {
   CFileItemList items;
   entry.GetItems(items);
   if (items.IsEmpty())
     return false;
 
-  const auto [position, seconds] = entry.Start(false);
+  const auto [position, seconds] = entry.Start(fromTrackStart);
   const CFileItemPtr resumed = seconds > 0.0 ? items.Get(position) : nullptr;
   const int64_t trackStart = resumed ? resumed->GetStartOffset() : 0;
   if (resumed)
@@ -903,6 +926,7 @@ bool CPlayListPlayer::RestorePlaylist(const CPlayListHistoryEntry& entry)
       hasIcon ? ART::DEFAULT::MUSIC_PLAYLIST_HISTORY : ART::DEFAULT::ICON_INFO,
       CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(40875), entry.Title());
 
+  m_pauseWhenStarted = startPaused;
   const bool started = Play(position, "");
   // The player has its own copy of the item now. The saved second is for this start only: played
   // again, the track starts from its beginning.
@@ -911,7 +935,12 @@ bool CPlayListPlayer::RestorePlaylist(const CPlayListHistoryEntry& entry)
     resumed->SetStartOffset(trackStart);
     resumed->ClearProperty(ITEM::PROPERTY::AUDIOBOOK_BOOKMARK);
   }
-  return started;
+  if (!started)
+  {
+    m_pauseWhenStarted = false;
+    return false;
+  }
+  return true;
 }
 
 void CPlayListPlayer::Swap(Id playlistId, int indexItem1, int indexItem2)
