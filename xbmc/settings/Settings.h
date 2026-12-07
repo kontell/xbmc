@@ -380,6 +380,7 @@ public:
   static constexpr auto SETTING_SERVICES_ESINITIALDELAY = "services.esinitialdelay";
   static constexpr auto SETTING_SERVICES_ESCONTINUOUSDELAY = "services.escontinuousdelay";
   static constexpr auto SETTING_SERVICES_ZEROCONF = "services.zeroconf";
+  static constexpr auto SETTING_SERVICES_WATCHNEXT = "services.watchnext";
   static constexpr auto SETTING_SERVICES_AIRPLAY = "services.airplay";
   static constexpr auto SETTING_SERVICES_AIRPLAYVOLUMECONTROL = "services.airplayvolumecontrol";
   static constexpr auto SETTING_SERVICES_USEAIRPLAYPASSWORD = "services.useairplaypassword";
