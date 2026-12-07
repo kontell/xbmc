@@ -973,6 +973,10 @@ bool CPlayListPlayer::RestorePlaylist(const CPlayListHistoryEntry& entry,
       resumed->SetStartOffset(offset);
   }
 
+  // Party mode would drop the restored tracks before the current one and queue its own
+  if (g_partyModeManager.IsEnabled())
+    g_partyModeManager.Disable();
+
   // Clearing records the playlist being replaced, so it comes before SetShuffle() reorders it.
   ClearPlaylist(Id::TYPE_MUSIC);
   Reset();
