@@ -19,6 +19,7 @@
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
 #include "application/ApplicationPowerHandling.h"
+#include "cores/DataCacheCore.h"
 #include "dialogs/GUIDialogKaiToast.h"
 #include "filesystem/PluginDirectory.h"
 #include "filesystem/VideoDatabaseFile.h"
@@ -30,13 +31,16 @@
 #include "messaging/ApplicationMessenger.h"
 #include "messaging/helpers/DialogOKHelper.h"
 #include "music/MusicFileItemClassify.h"
+#include "music/MusicThumbLoader.h"
 #include "music/tags/MusicInfoTag.h"
 #include "playlists/PlayList.h"
 #include "playlists/PlayListFileItemClassify.h"
+#include "playlists/PlayListHistory.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
+#include "utils/ArtTypes.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
@@ -60,10 +64,12 @@ CPlayListPlayer::CPlayListPlayer(void)
   m_bPlaybackStarted = false;
   m_iFailedSongs = 0;
   m_failedSongsStart = std::chrono::steady_clock::now();
+  m_history = std::make_unique<CPlayListHistory>();
 }
 
 CPlayListPlayer::~CPlayListPlayer(void)
 {
+  m_musicPlaylistLive = false;
   Clear();
   delete m_PlaylistMusic;
   delete m_PlaylistVideo;
@@ -211,6 +217,7 @@ bool CPlayListPlayer::PlayNext(int offset, bool bAutoPlay)
     CGUIMessage msg(GUI_MSG_PLAYLISTPLAYER_STOPPED, 0, 0, static_cast<int>(m_iCurrentPlayList),
                     m_iCurrentSong);
     CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(msg);
+    RecordMusicPlaylist(bAutoPlay);
     Reset();
     m_iCurrentPlayList = Id::TYPE_NONE;
     return false;
@@ -430,6 +437,8 @@ bool CPlayListPlayer::Play(int iSong,
   m_iFailedSongs = 0;
   m_failedSongsStart = std::chrono::steady_clock::now();
   m_bPlayedFirstFile = true;
+  if (m_iCurrentPlayList == Id::TYPE_MUSIC && !g_partyModeManager.IsEnabled())
+    m_musicPlaylistLive = true;
   return true;
 }
 
@@ -454,6 +463,9 @@ void CPlayListPlayer::SetCurrentPlaylist(Id playlistId)
   if (playlistId == m_iCurrentPlayList)
     return;
 
+  if (m_iCurrentPlayList == Id::TYPE_MUSIC)
+    RecordMusicPlaylist();
+
   // changing the current playlist while party mode is on
   // disables party mode
   if (g_partyModeManager.IsEnabled())
@@ -465,6 +477,9 @@ void CPlayListPlayer::SetCurrentPlaylist(Id playlistId)
 
 void CPlayListPlayer::ClearPlaylist(Id playlistId)
 {
+  if (playlistId == Id::TYPE_MUSIC)
+    RecordMusicPlaylist();
+
   // clear our applications playlist file
   g_application.m_strPlayListFile.clear();
 
@@ -528,6 +543,9 @@ int CPlayListPlayer::RemoveDVDItems()
 
 void CPlayListPlayer::Reset()
 {
+  if (m_iCurrentPlayList == Id::TYPE_MUSIC)
+    RecordMusicPlaylist();
+
   m_iCurrentSong = -1;
   m_bPlayedFirstFile = false;
   m_bPlaybackStarted = false;
@@ -801,12 +819,47 @@ void CPlayListPlayer::Remove(Id playlistId, int iPosition)
 
 void CPlayListPlayer::Clear()
 {
+  RecordMusicPlaylist();
+
   if (m_PlaylistMusic)
     m_PlaylistMusic->Clear();
   if (m_PlaylistVideo)
     m_PlaylistVideo->Clear();
   if (m_PlaylistEmpty)
     m_PlaylistEmpty->Clear();
+}
+
+void CPlayListPlayer::RecordMusicPlaylist(bool playedThrough)
+{
+  // Taken, not read and then cleared: ClearPlaylist() comes in from add-on threads too
+  if (!m_musicPlaylistLive.exchange(false))
+    return;
+  if (g_partyModeManager.IsEnabled())
+    return;
+
+  const CPlayList& playlist = GetPlaylist(Id::TYPE_MUSIC);
+  if (playlist.size() == 0)
+    return;
+
+  const double seconds = CServiceBroker::GetDataCacheCore().GetPlayTime() / 1000.0;
+  CPlayListHistoryEntry entry =
+      CPlayListHistoryEntry::FromPlayList(playlist, m_iCurrentSong, seconds, playedThrough);
+  if (entry.tracks.empty())
+    return;
+
+  // A queued item carries only the art its list loaded; the row shows the library's.
+  CFileItem current(*playlist[entry.Current()]);
+  CMusicThumbLoader loader;
+  loader.OnLoaderStart();
+  loader.LoadItem(&current);
+  loader.OnLoaderFinish();
+  CPlayListHistoryTrack& track = entry.tracks[entry.Current()];
+  if (current.HasArt(ART::TYPE::THUMB))
+    track.thumb = current.GetArt(ART::TYPE::THUMB);
+  if (current.HasArt(ART::TYPE::FANART))
+    track.fanart = current.GetArt(ART::TYPE::FANART);
+
+  m_history->Add(std::move(entry));
 }
 
 void CPlayListPlayer::Swap(Id playlistId, int indexItem1, int indexItem2)

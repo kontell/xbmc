@@ -118,6 +118,7 @@
 #include "platform/Environment.h"
 #include "playlists/PlayList.h"
 #include "playlists/PlayListFactory.h"
+#include "playlists/PlayListHistory.h"
 #include "powermanagement/PowerManager.h"
 #include "profiles/ProfileManager.h"
 #include "pvr/PVRManager.h"
@@ -1699,6 +1700,9 @@ bool CApplication::Stop(int exitCode)
   bool success = true;
 
   CLog::Log(LOGINFO, "Stopping player");
+  CServiceBroker::GetPlaylistPlayer().RecordMusicPlaylist();
+  // the job manager that saves it is stopped below
+  CServiceBroker::GetPlaylistPlayer().GetHistory().Flush();
   const auto appPlayer = GetComponent<CApplicationPlayer>();
   appPlayer->ClosePlayer();
 
@@ -2140,6 +2144,7 @@ void CApplication::StopPlaying()
     const auto appPlayer = GetComponent<CApplicationPlayer>();
     if (appPlayer->IsPlaying())
     {
+      CServiceBroker::GetPlaylistPlayer().RecordMusicPlaylist();
       {
         // let script threads into the GUI while we close, or they can deadlock us
         CSingleExit exitGfx(CServiceBroker::GetWinSystem()->GetGfxContext());
