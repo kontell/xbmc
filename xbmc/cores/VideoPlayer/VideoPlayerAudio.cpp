@@ -131,6 +131,7 @@ void CVideoPlayerAudio::OpenStream(CDVDStreamInfo& hints, std::unique_ptr<CDVDAu
     SwitchCodecIfNeeded();
 
   m_audioClock = 0;
+  m_hasAudioTimestamp = false;
   m_stalled = m_messageQueue.GetPacketCount(CDVDMsg::DEMUXER_PACKET) == 0;
 
   m_prevsynctype = -1;
@@ -350,6 +351,7 @@ void CVideoPlayerAudio::Process()
       m_audioSink.Flush();
       m_stalled = true;
       m_audioClock = 0;
+      m_hasAudioTimestamp = false;
       audioframe.nb_frames = 0;
       m_syncState = IDVDStreamPlayer::SYNC_STARTING;
     }
@@ -359,6 +361,7 @@ void CVideoPlayerAudio::Process()
       m_audioSink.Flush();
       m_stalled = true;
       m_audioClock = 0;
+      m_hasAudioTimestamp = false;
       audioframe.nb_frames = 0;
       m_holdPending = false;
 
@@ -464,6 +467,7 @@ void CVideoPlayerAudio::Process()
           m_audioSink.Flush();
           audioframe.nb_frames = 0;
         }
+        m_hasAudioTimestamp = false;
         m_syncState = IDVDStreamPlayer::SYNC_STARTING;
         continue;
       }
@@ -517,6 +521,7 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
     else
     {
       m_audioClock = audioframe.pts;
+      m_hasAudioTimestamp = true;
     }
 
     if (audioframe.format.m_sampleRate && m_streaminfo.samplerate != (int) audioframe.format.m_sampleRate)
@@ -534,7 +539,8 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
 
     // if stream switches to realtime, disable pass through
     // or switch to resample
-    if (ResampleToClock() && m_synctype != SYNC_RESAMPLE)
+    if (ResampleToClock() && m_synctype != SYNC_RESAMPLE &&
+        !(m_pAudioCodec->NeedPassthrough() && !MustDecodeRealtime()))
     {
       m_synctype = SYNC_RESAMPLE;
       if (SwitchCodecIfNeeded())
@@ -650,7 +656,8 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
       const double rate = m_audioSink.GetPlayRate();
       msg.cachetotal = m_audioSink.GetMaxDelay() * DVD_TIME_BASE * rate;
       msg.cachetime = m_audioSink.GetDelay() * rate;
-      msg.timestamp = audioframe.hasTimestamp ? audioframe.pts : DVD_NOPTS_VALUE;
+      msg.timestamp =
+          (audioframe.hasTimestamp || m_hasAudioTimestamp) ? audioframe.pts : DVD_NOPTS_VALUE;
       m_messageParent.Put(std::make_shared<CDVDMsgType<SStartMsg>>(CDVDMsg::PLAYER_STARTED, msg));
 
       m_streaminfo.channels = audioframe.format.m_channelLayout.Count();
@@ -710,12 +717,12 @@ bool CVideoPlayerAudio::ResampleToClock() const
 bool CVideoPlayerAudio::AllowPassthrough()
 {
   // The display clock has every stream resampled to the display, a realtime stream
-  // is resampled to its source, and a tempo plays the audio at a rate: none of them
-  // can be done on a bitstream.
+  // is resampled to its source unless it allows passthrough, and a tempo plays the
+  // audio at a rate: none of them can be done on a bitstream.
   if (CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
           CSettings::SETTING_VIDEOPLAYER_USEDISPLAYASCLOCK))
     return false;
-  if (m_processInfo.IsRealtimeStream())
+  if (MustDecodeRealtime())
     return false;
   if (m_processInfo.GetNewTempo() != 1.0f)
     return false;
@@ -782,6 +789,11 @@ bool CVideoPlayerAudio::AcceptsData() const
   return !full;
 }
 
+bool CVideoPlayerAudio::MustDecodeRealtime()
+{
+  return m_processInfo.IsRealtimeStream() && !m_processInfo.IsRealtimeAudioPassthroughAllowed();
+}
+
 bool CVideoPlayerAudio::SwitchCodecIfNeeded()
 {
   if (m_displayReset)
@@ -791,7 +803,10 @@ bool CVideoPlayerAudio::SwitchCodecIfNeeded()
 
   m_displayReset = false;
 
-  bool allowpassthrough = AllowPassthrough() && m_synctype != SYNC_RESAMPLE;
+  bool allowpassthrough = AllowPassthrough();
+  // A realtime stream resamples until it is passing through, so that alone does not rule it out
+  if (m_synctype == SYNC_RESAMPLE && !m_processInfo.IsRealtimeStream())
+    allowpassthrough = false;
 
   CAEStreamInfo::DataType streamType = m_audioSink.GetPassthroughStreamType(
       m_streaminfo.codec, m_streaminfo.samplerate, m_streaminfo.profile);
@@ -805,6 +820,7 @@ bool CVideoPlayerAudio::SwitchCodecIfNeeded()
   }
 
   m_pAudioCodec = std::move(codec);
+  m_hasAudioTimestamp = false;
 
   return true;
 }

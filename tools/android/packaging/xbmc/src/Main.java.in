@@ -15,6 +15,7 @@ import android.os.Build.VERSION_CODES;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Choreographer;
 import android.view.View;
@@ -53,7 +54,7 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   private boolean mPaused = true;
   private static boolean mActivityRunning = false;
   // Never reset: once the activity goes away, the native side exits the process.
-  private static boolean mShuttingDown = false;
+  private static volatile boolean mShuttingDown = false;
 
   native void _onNewIntent(Intent intent);
 
@@ -80,7 +81,16 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
     }
   };
 
-  private final Runnable syncChannelsRunnable = () -> TvUtil.scheduleSyncingChannel(this);
+  // Uptime at which the pending sync of the channels runs, 0 if none is pending
+  private long mSyncChannelsAt = 0;
+  private final Runnable syncChannelsRunnable = () ->
+  {
+    synchronized (this)
+    {
+      mSyncChannelsAt = 0;
+    }
+    TvUtil.scheduleSyncingChannel(this);
+  };
 
   public Main()
   {
@@ -296,6 +306,8 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   public void finish()
   {
     beginShutdown();
+    // Not from onDestroy(): it blocks the main thread, which has to run the service.
+    ShutdownService.start(this);
     super.finish();
   }
 
@@ -379,8 +391,17 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   {
     if (!mShuttingDown && supportsChannels())
     {
-      handler.removeCallbacks(syncChannelsRunnable);
-      handler.postDelayed(syncChannelsRunnable, delayMillis);
+      // A request never puts off a sync that is due sooner
+      long syncAt = SystemClock.uptimeMillis() + delayMillis;
+      synchronized (this)
+      {
+        if (mSyncChannelsAt != 0 && mSyncChannelsAt <= syncAt)
+          return;
+
+        handler.removeCallbacks(syncChannelsRunnable);
+        handler.postAtTime(syncChannelsRunnable, syncAt);
+        mSyncChannelsAt = syncAt;
+      }
     }
   }
 

@@ -326,7 +326,7 @@ CDVDVideoCodecFFmpeg::CDVDVideoCodecFFmpeg(CProcessInfo& processInfo)
     m_videoBufferPool(std::make_shared<CVideoBufferPoolFFmpeg>())
 #ifdef HAVE_LIBPOSTPROC
     ,
-    m_postProc(std::make_unique<CDVDVideoPPFFmpeg>(processInfo))
+    m_postProc(std::make_unique<CDVDVideoPPFFmpeg>())
 #endif
 {
   m_decoderState = STATE_NONE;
@@ -447,6 +447,13 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
   if (iSkipLoopFilter != 0)
   {
     m_pCodecContext->skip_loop_filter = static_cast<AVDiscard>(iSkipLoopFilter);
+  }
+
+  m_keyframesOnly = (hints.codecOptions & CODEC_KEYFRAMES_ONLY) != 0;
+  if (m_keyframesOnly)
+  {
+    m_pCodecContext->skip_frame = AVDISCARD_NONKEY;
+    m_pCodecContext->skip_loop_filter = AVDISCARD_ALL;
   }
 
   // set any special options
@@ -1560,9 +1567,9 @@ void CDVDVideoCodecFFmpeg::SetCodecControl(int flags)
     }
     else
     {
-      m_pCodecContext->skip_frame = AVDISCARD_DEFAULT;
+      m_pCodecContext->skip_frame = m_keyframesOnly ? AVDISCARD_NONKEY : AVDISCARD_DEFAULT;
       m_pCodecContext->skip_idct = AVDISCARD_DEFAULT;
-      m_pCodecContext->skip_loop_filter = AVDISCARD_DEFAULT;
+      m_pCodecContext->skip_loop_filter = m_keyframesOnly ? AVDISCARD_ALL : AVDISCARD_DEFAULT;
     }
   }
 

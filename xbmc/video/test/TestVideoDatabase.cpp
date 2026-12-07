@@ -599,6 +599,67 @@ TEST_F(TestVideoDatabase, ASmartPlaylistsOrderAndLimitApplyToAMovieListing)
   EXPECT_EQ("B.mkv", items[1]->GetVideoInfoTag()->m_strTitle);
 }
 
+TEST_F(TestVideoDatabase, RecentlyAddedListsTheNewestFirstUpToTheLimit)
+{
+  for (const auto& [name, added] :
+       {std::pair{"Old.mkv", "2026-01-01 10:00:00"}, std::pair{"Newest.mkv", "2026-03-01 10:00:00"},
+        std::pair{"Newer.mkv", "2026-02-01 10:00:00"}})
+  {
+    CVideoInfoTag movie{Tag(std::string{"/movies/"} + name)};
+    movie.m_dateAdded.SetFromDBDateTime(added);
+    movie.SetTags({"Tag"});
+    ASSERT_GT(m_db.SetDetailsForMovie(movie, KODI::ART::Artwork{}), 0);
+  }
+
+  CFileItemList items;
+  ASSERT_TRUE(m_db.GetRecentlyAdded(KODI::MEDIA::TYPE::MOVIE, items, 2, VideoDbDetailsTag));
+  ASSERT_EQ(2, items.Size());
+  EXPECT_EQ("Newest.mkv", items[0]->GetVideoInfoTag()->m_strTitle);
+  EXPECT_EQ("Newer.mkv", items[1]->GetVideoInfoTag()->m_strTitle);
+  EXPECT_EQ(std::vector<std::string>{"Tag"}, items[0]->GetVideoInfoTag()->m_tags);
+
+  const int idShow{AddTvShow("/tv/Show/")};
+  ASSERT_GT(AddEpisode(idShow, "/tv/Show/S01E01.mkv", 1), 0);
+  ASSERT_GT(AddEpisode(idShow, "/tv/Show/S01E02.mkv", 2), 0);
+  CFileItemList episodes;
+  ASSERT_TRUE(m_db.GetRecentlyAdded(KODI::MEDIA::TYPE::EPISODE, episodes, 1));
+  ASSERT_EQ(1, episodes.Size());
+  EXPECT_EQ(2, episodes[0]->GetVideoInfoTag()->m_iEpisode);
+
+  for (const std::string name : {"one", "two"})
+  {
+    CVideoInfoTag tag{Tag("/musicvideos/" + name + ".mkv")};
+    ASSERT_GT(m_db.SetDetailsForMusicVideo(tag, KODI::ART::Artwork{}), 0);
+  }
+  CFileItemList musicVideos;
+  ASSERT_TRUE(m_db.GetRecentlyAdded(KODI::MEDIA::TYPE::MUSIC_VIDEO, musicVideos, 1));
+  ASSERT_EQ(1, musicVideos.Size());
+  EXPECT_EQ("two.mkv", musicVideos[0]->GetVideoInfoTag()->m_strTitle);
+
+  CFileItemList shows;
+  EXPECT_FALSE(m_db.GetRecentlyAdded(KODI::MEDIA::TYPE::TV_SHOW, shows));
+}
+
+TEST_F(TestVideoDatabase, TotalsCountWhatHasBeenWatched)
+{
+  ASSERT_GT(AddMovie("/movies/one.mkv"), 0);
+  ASSERT_GT(AddMovie("/movies/two.mkv"), 0);
+  const int idShow{AddTvShow("/tv/Show/")};
+  ASSERT_GT(AddEpisode(idShow, "/tv/Show/Show S01E01.mkv", 1), 0);
+  ASSERT_GT(AddEpisode(idShow, "/tv/Show/Show S01E02.mkv", 2), 0);
+  ASSERT_TRUE(m_db.SetPlayCount(CFileItem("/movies/one.mkv", false), 1).IsValid());
+  ASSERT_TRUE(m_db.SetPlayCount(CFileItem("/tv/Show/Show S01E01.mkv", false), 1).IsValid());
+
+  const CVideoDatabase::Totals totals{m_db.GetTotals()};
+  EXPECT_EQ(2, totals.movies);
+  EXPECT_EQ(1, totals.moviesWatched);
+  EXPECT_EQ(1, totals.tvShows);
+  EXPECT_EQ(0, totals.tvShowsWatched);
+  EXPECT_EQ(2, totals.episodes);
+  EXPECT_EQ(1, totals.episodesWatched);
+  EXPECT_EQ(0, totals.musicVideos);
+}
+
 TEST_F(TestVideoDatabase, AListItemHasTheDetailsOfTheItemLoadedAlone)
 {
   const auto addDetails = [](CVideoInfoTag& tag, const std::string& name)
@@ -789,7 +850,9 @@ TEST_F(TestVideoDatabase, AMoviesAssetsListAsTheAssetsUnderTheMoviesTitle)
               item->GetPath().find("videodb://movies/titles/" + std::to_string(asset.m_iFileId)))
         << item->GetPath();
     if (asset.m_iFileId == idExtended)
+    {
       EXPECT_EQ("Extended", item->GetLabel());
+    }
   }
 }
 
@@ -911,6 +974,48 @@ TEST_F(TestVideoDatabase, AMusicVideoListedIsItsIdAndAnArtistsListIsTitledWithTh
   ASSERT_TRUE(m_db.GetMusicVideosByWhere(url.ToString(), CDatabase::Filter(), byArtist));
   ASSERT_EQ(1, byArtist.Size());
   EXPECT_EQ("Singer", byArtist.GetProperty(KODI::ITEM::PROPERTY::CUSTOM_TITLE).asString());
+}
+
+TEST_F(TestVideoDatabase, AnItemOfABrowseListingIsOfTheKindBrowsedBy)
+{
+  CVideoInfoTag movie{Tag("/videos/film.mkv")};
+  movie.SetGenre({"Drama"});
+  movie.SetCountry({"France"});
+  movie.SetStudio({"Studio"});
+  movie.SetTags({"Favourite"});
+  movie.SetDirector({"Jane Director"});
+  movie.SetWritingCredits({"Joe Writer"});
+  SActorInfo actor;
+  actor.strName = "Ann Actor";
+  movie.m_cast = {actor};
+  ASSERT_GT(m_db.SetDetailsForMovie(movie, KODI::ART::Artwork{}), 0);
+
+  struct Browse
+  {
+    bool (CVideoDatabase::*nav)(
+        const std::string&, CFileItemList&, VideoDbContentType, const CDatabase::Filter&, bool);
+    std::string path;
+    KODI::MEDIA::TYPE kind;
+    std::string type;
+  };
+  using enum KODI::MEDIA::TYPE;
+  for (const auto& [nav, path, kind, type] : std::vector<Browse>{
+           {&CVideoDatabase::GetGenresNav, "videodb://movies/genres/", GENRE, "genre"},
+           {&CVideoDatabase::GetCountriesNav, "videodb://movies/countries/", COUNTRY, "country"},
+           {&CVideoDatabase::GetStudiosNav, "videodb://movies/studios/", STUDIO, "studio"},
+           {&CVideoDatabase::GetTagsNav, "videodb://movies/tags/", TAG, "tag"},
+           {&CVideoDatabase::GetActorsNav, "videodb://movies/actors/", ACTOR, "actor"},
+           {&CVideoDatabase::GetDirectorsNav, "videodb://movies/directors/", DIRECTOR, "director"},
+           {&CVideoDatabase::GetWritersNav, "videodb://movies/", WRITER, "writer"},
+       })
+  {
+    CFileItemList items;
+    ASSERT_TRUE((m_db.*nav)(path, items, VideoDbContentType::MOVIES, CDatabase::Filter(), false))
+        << type;
+    ASSERT_EQ(1, items.Size()) << type;
+    EXPECT_EQ(kind, items[0]->GetVideoInfoTag()->GetMediaType()) << type;
+    EXPECT_EQ(type, items[0]->GetVideoInfoTag()->m_type);
+  }
 }
 
 TEST_F(TestVideoDatabase, AListingsTotalCountsEveryMatchNotOnlyThoseItsLimitReturns)
@@ -2594,6 +2699,18 @@ TEST_F(TestPlayStateAnnouncements, UpdatingTheLastPlayedDateAnnouncesNoPlayCount
   EXPECT_TRUE(m_announcements->Files().empty());
 }
 
+// UPnP refreshes its containers from an update's type and id, not from its item
+TEST_F(TestPlayStateAnnouncements, APlayCountUpdateNamesTheItemsTypeAndId)
+{
+  CFileItem film{"/movies/film.mkv", false};
+  film.GetVideoInfoTag()->SetMediaType(KODI::MEDIA::TYPE::MOVIE);
+  film.GetVideoInfoTag()->m_iDbId = 7;
+
+  ASSERT_TRUE(m_db.SetPlayCount(film, 1).IsValid());
+
+  EXPECT_EQ(1, m_announcements->CountUpdated(KODI::MEDIA::TYPE::MOVIE, 7));
+}
+
 // Writes made later on the connection would otherwise never be committed
 TEST_F(TestVideoDatabaseClean, EndsItsTransactionWhenThePathsHoldNoMedia)
 {
@@ -3959,33 +4076,6 @@ TEST_F(TestVideoDatabaseClean, RemovesAPathStylePluginItemItsAddonSaysHasGone)
   EXPECT_EQ(-1, m_db.GetMovieId(film));
 }
 
-TEST_F(TestVideoDatabase, NamesAreLookedUpThroughCaseInsensitiveIndices)
-{
-  for (const char* table : {"studio", "tag"})
-  {
-    EXPECT_EQ("NOCASE",
-              m_db.GetSingleValue(m_db.PrepareSQL(
-                  "SELECT coll FROM pragma_index_xinfo('ix_%s_nocase') WHERE name='name'", table)))
-        << table;
-  }
-}
-
-TEST_F(TestVideoDatabase, ANameMatchingCaseVariantsLinksTheFirstInBinaryOrder)
-{
-  ASSERT_TRUE(m_db.ExecuteQuery("INSERT INTO studio (name) VALUES ('acme'), ('ACME'), ('Acme')"));
-  const int first{m_db.GetSingleValueInt("SELECT studio_id FROM studio WHERE name='ACME'")};
-  ASSERT_GT(first, 0);
-
-  CVideoInfoTag tag{Tag("/videos/studio.mkv")};
-  tag.SetStudio({"acme"});
-  const int idMovie{m_db.SetDetailsForMovie(tag, KODI::ART::Artwork{})};
-  ASSERT_GT(idMovie, 0);
-
-  EXPECT_EQ(first, m_db.GetSingleValueInt(m_db.PrepareSQL(
-                       "SELECT studio_id FROM studio_link WHERE media_type='movie' AND media_id=%i",
-                       idMovie)));
-}
-
 TEST_F(TestVideoDatabaseClean, AsksTheAddonAboutAnExtraFiledUnderItsRoot)
 {
   std::string film;
@@ -4083,4 +4173,31 @@ TEST_F(TestVideoDatabaseClean, CleaningAMovieFolderRemovesItsVersionElsewhereTha
   Clean(film);
 
   EXPECT_EQ(0, CountFile(idVersion));
+}
+
+TEST_F(TestVideoDatabase, NamesAreLookedUpThroughCaseInsensitiveIndices)
+{
+  for (const char* table : {"studio", "tag"})
+  {
+    EXPECT_EQ("NOCASE",
+              m_db.GetSingleValue(m_db.PrepareSQL(
+                  "SELECT coll FROM pragma_index_xinfo('ix_%s_nocase') WHERE name='name'", table)))
+        << table;
+  }
+}
+
+TEST_F(TestVideoDatabase, ANameMatchingCaseVariantsLinksTheFirstInBinaryOrder)
+{
+  ASSERT_TRUE(m_db.ExecuteQuery("INSERT INTO studio (name) VALUES ('acme'), ('ACME'), ('Acme')"));
+  const int first{m_db.GetSingleValueInt("SELECT studio_id FROM studio WHERE name='ACME'")};
+  ASSERT_GT(first, 0);
+
+  CVideoInfoTag tag{Tag("/videos/studio.mkv")};
+  tag.SetStudio({"acme"});
+  const int idMovie{m_db.SetDetailsForMovie(tag, KODI::ART::Artwork{})};
+  ASSERT_GT(idMovie, 0);
+
+  EXPECT_EQ(first, m_db.GetSingleValueInt(m_db.PrepareSQL(
+                       "SELECT studio_id FROM studio_link WHERE media_type='movie' AND media_id=%i",
+                       idMovie)));
 }

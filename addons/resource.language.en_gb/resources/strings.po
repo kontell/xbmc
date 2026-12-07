@@ -26764,6 +26764,18 @@ msgctxt "#40866"
 msgid "What to report for a title whose picture changes shape partway through."
 msgstr ""
 
+#. A disc playlist's default audio language in its description, eg. 'English Audio'
+#: xbmc/filesystem/DiscDirectoryHelper.cpp
+msgctxt "#40867"
+msgid "{0:s} Audio"
+msgstr ""
+
+#. A disc playlist's default subtitle language in its description, eg. 'English Subtitles'
+#: xbmc/filesystem/DiscDirectoryHelper.cpp
+msgctxt "#40868"
+msgid "{0:s} Subtitles"
+msgstr ""
+
 #. Heading of the dialog listing the music playlists that were replaced, interrupted or stopped; also the label of a button that opens it
 #: xbmc/interfaces/builtins/PlayerBuiltins.cpp
 msgctxt "#40900"
@@ -26863,5 +26875,5 @@ msgstr ""
 #. Description of setting with label #40915 "Restore after a video"
 #: system/settings/settings.xml
 msgctxt "#40916"
-msgid "When a video takes over from a music playlist, put the playlist back once the video is stopped or ends."
+msgid "When a video takes over from a music playlist, put the playlist back once video playback stops."
 msgstr ""

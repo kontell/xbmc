@@ -417,6 +417,13 @@ private:
   bool m_applyFilter{false};
 };
 
+bool IsUnwatchedOrInProgress(const CPVRRecording& recording)
+{
+  // Note: Calling GetResumePoint() could involve a PVR add-on backend call!
+  return recording.GetPlayCount() == 0 || recording.GetLocalResumePoint().IsPartWay() ||
+         recording.IsInProgress();
+}
+
 template<typename T>
 void GetGetRecordingsSubDirectories(const CPVRRecordingsPath& recParentPath,
                                     const std::vector<std::shared_ptr<CPVRRecording>>& recordings,
@@ -434,7 +441,7 @@ void GetGetRecordingsSubDirectories(const CPVRRecordingsPath& recParentPath,
     if (byClientAndProviderFilter.Filter(recording))
       continue;
 
-    if (unwatchedOnly && recording->GetPlayCount() > 0)
+    if (unwatchedOnly && !IsUnwatchedOrInProgress(*recording))
       continue;
 
     if (recording->IsDeleted())
@@ -604,7 +611,7 @@ public:
         if (recording->IsDeleted() != recPath.IsDeleted() ||
             recording->IsRadio() != recPath.IsRadio() ||
             byClientAndProviderFilter.Filter(recording) ||
-            (m_unwatchedOnly && recording->GetPlayCount() > 0) ||
+            (m_unwatchedOnly && !IsUnwatchedOrInProgress(*recording)) ||
             !IsDirectoryMember(directory, recording->Directory(), true))
           continue;
 
@@ -663,7 +670,7 @@ bool CPVRGUIDirectory::GetRecordingsDirectory(CFileItemList& results) const
     // Filter by client id/provider id ?
     const CByClientAndProviderFilter<CPVRRecording> byClientAndProviderFilter{m_url};
 
-    // Leave out watched recordings, and folders without an unwatched one ?
+    // Only unwatched or in-progress recordings, and folders with one ?
     const bool unwatchedOnly{m_url.GetOption("unwatched") == "true"};
 
     // Get the directory structure if in non-flatten mode
@@ -691,7 +698,7 @@ bool CPVRGUIDirectory::GetRecordingsDirectory(CFileItemList& results) const
       if (byClientAndProviderFilter.Filter(recording))
         continue;
 
-      if (unwatchedOnly && recording->GetPlayCount() > 0)
+      if (unwatchedOnly && !IsUnwatchedOrInProgress(*recording))
         continue;
 
       if (recording->IsDeleted() != recPath.IsDeleted() ||

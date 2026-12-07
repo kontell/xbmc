@@ -216,6 +216,8 @@ public:
 
   void SetRealtime(bool realtime) { m_realtime = realtime; }
 
+  bool AllowsRealtimeAudioPassthrough() const { return m_realtimeAudioPassthrough; }
+
   // interfaces
   virtual IDemux* GetIDemux() { return nullptr; }
   virtual IPosTime* GetIPosTime() { return nullptr; }
@@ -300,5 +302,6 @@ protected:
   CFileItem m_item;
   bool m_contentLookup;
   bool m_realtime;
+  bool m_realtimeAudioPassthrough{false};
   std::atomic_bool m_aborted{false};
 };

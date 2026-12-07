@@ -92,11 +92,13 @@ protected:
   //! codec changes, in which case we may want to switch passthrough on/off.
   bool SwitchCodecIfNeeded();
   void SetSyncType(bool passthrough);
+  //! A realtime stream's audio is decoded, to be resampled, unless the stream allows passthrough
+  bool MustDecodeRealtime();
   //! Whether the audio is resampled to the clock: with the display clock, and for a realtime
   //! stream except at a tempo, when the audio is the clock as for any other stream.
   bool ResampleToClock() const;
   //! Whether a bitstream may be output as it is: not with the display clock, not for a
-  //! realtime stream, and not while a tempo is asked for.
+  //! realtime stream that must be decoded, and not while a tempo is asked for.
   bool AllowPassthrough();
   //! Ask the stream for the playing rate when a tempo is in force and the audio is the clock.
   void UpdateResampleRatio();
@@ -114,6 +116,7 @@ protected:
   CDVDStreamInfo m_streaminfo;
 
   double m_audioClock;
+  bool m_hasAudioTimestamp{false};
 
   CAudioSinkAE m_audioSink; // audio output device
   CDVDClock* m_pClock; // dvd master clock

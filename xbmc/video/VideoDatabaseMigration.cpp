@@ -1563,8 +1563,7 @@ void CVideoDatabase::UpdateTables(int iVersion)
     m_pDS->exec("UPDATE settings SET Gamma=50");
   }
 
-  // below 158, as this branch's own v154 was another step
-  if (iVersion < 158)
+  if (iVersion < 154)
   {
     // Kodi 22 runs the repair below as its v150, so its v150 databases skipped the v150 step above
     if (m_sqlite)

@@ -9,6 +9,7 @@
 #pragma once
 
 #include "JSONRPCUtils.h"
+#include "interfaces/PlaybackValues.h"
 #include "media/LibraryQuery.h"
 #include "utils/JSONVariantParser.h"
 #include "utils/JSONVariantWriter.h"
@@ -51,19 +52,7 @@ namespace JSONRPC
   public:
     static void MillisecondsToTimeObject(int64_t time, CVariant& result)
     {
-      const int64_t ms = time % 1000;
-      result["milliseconds"] = ms;
-      time = (time - ms) / 1000;
-
-      const int64_t s = time % 60;
-      result["seconds"] = s;
-      time = (time - s) / 60;
-
-      const int64_t m = time % 60;
-      result["minutes"] = m;
-      time = (time - m) / 60;
-
-      result["hours"] = time;
+      KODI::INTERFACES::MillisecondsToTimeObject(time, result);
     }
 
   protected:

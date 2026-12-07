@@ -42,6 +42,7 @@ import androidx.tvprovider.media.tv.PreviewProgram;
 import androidx.tvprovider.media.tv.TvContractCompat;
 import androidx.tvprovider.media.tv.WatchNextProgram;
 
+import @APP_PACKAGE@.Main;
 import @APP_PACKAGE@.Splash;
 import @APP_PACKAGE@.channels.SyncChannelJobService;
 import @APP_PACKAGE@.channels.SyncProgramsJobService;
@@ -438,6 +439,19 @@ public class TvUtil
     return BitmapFactory.decodeResource(context.getResources(), resourceId);
   }
 
+  // Kodi cancels its jobs as it quits, and one scheduled after that would start its process again. So jobs are
+  // scheduled and cancelled one at a time, and none is scheduled once Kodi is quitting.
+  private static final Object sJobsLock = new Object();
+
+  private static void schedule(JobScheduler scheduler, JobInfo job)
+  {
+    synchronized (sJobsLock)
+    {
+      if (!Main.isShuttingDown())
+        scheduler.schedule(job);
+    }
+  }
+
   /**
    * Gives a channel its logo, unless it has that one already.
    *
@@ -474,7 +488,10 @@ public class TvUtil
   {
     JobScheduler scheduler =
             (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
-    scheduler.cancelAll();
+    synchronized (sJobsLock)
+    {
+      scheduler.cancelAll();
+    }
   }
 
   /**
@@ -495,7 +512,7 @@ public class TvUtil
     Log.d(TAG, "TvUtil: Scheduled channel creation.");
 
     try {
-      scheduler.schedule(builder.build());
+      schedule(scheduler, builder.build());
     } catch (IllegalStateException e) {
       Log.w(TAG, "TvUtil: scheduleSyncingChannel - Exception: " + e.getMessage());
     }
@@ -532,17 +549,18 @@ public class TvUtil
     scheduler.cancel(getTriggeredJobIdForChannelId(channelId));
 
     try {
-      scheduler.schedule(builder.build());
+      schedule(scheduler, builder.build());
     } catch (IllegalStateException e) {
       Log.w(TAG, "TvUtil: scheduleTriggeredSyncingProgramsForChannel - Exception: " + e.getMessage());
     }
   }
 
   /**
-   * Schedules syncing programs for a channel on a time base, starting with a sync as soon as possible.
+   * Schedulers syncing programs for a channel on a time base. The scheduler will listen to a {@link Uri} for a
+   * particular channel.
    *
    * @param context   for accessing the {@link JobScheduler}.
-   * @param channelId of the channel to sync.
+   * @param channelId for the channel to listen for changes.
    * @param restart   whether to start again if the channel is already scheduled.
    */
   public static void scheduleTimedSyncingProgramsForChannel(Context context, long channelId, boolean restart)
@@ -566,7 +584,7 @@ public class TvUtil
     Log.d(TAG, "TvUtil: scheduleTimedSyncingProgramsForChannel: minperiod=" + job.getMinPeriodMillis());
 
     try {
-      scheduler.schedule(job);
+      schedule(scheduler, job);
     } catch (IllegalStateException e) {
       Log.w(TAG, "TvUtil: scheduleTimedSyncingProgramsForChannel - Exception: " + e.getMessage());
     }
