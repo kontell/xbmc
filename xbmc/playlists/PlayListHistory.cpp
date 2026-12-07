@@ -187,15 +187,19 @@ void CPlayListHistoryEntry::GetItems(CFileItemList& items, CMusicDatabase* libra
       if (song != songs->second.end() && !song->second.empty())
       {
         // A cue sheet gives several songs one file; take the one that was saved, by where it
-        // starts, else by title.
+        // starts, else by title. A whole file's only song is the one, whatever its title now.
         const std::vector<CSong>& candidates = song->second;
         auto found = part ? std::ranges::find(candidates, track.startOffset, &CSong::iStartOffset)
                           : candidates.end();
         if (found == candidates.end())
           found = std::ranges::find(candidates, track.title, &CSong::strTitle);
-        const CSong& chosen = found != candidates.end() ? *found : candidates.front();
-        item = std::make_shared<CFileItem>(chosen);
-        item->SetDynPath(chosen.strFileName);
+        if (found == candidates.end() && !part && candidates.size() == 1)
+          found = candidates.begin();
+        if (found != candidates.end())
+        {
+          item = std::make_shared<CFileItem>(*found);
+          item->SetDynPath(found->strFileName);
+        }
       }
     }
 
