@@ -11,7 +11,9 @@
 #include "guilib/IMsgTargetCallback.h"
 #include "messaging/IMessageTarget.h"
 #include "playlists/PlayListTypes.h"
+#include "threads/CriticalSection.h"
 
+#include <atomic>
 #include <chrono>
 #include <map>
 #include <memory>
@@ -28,6 +30,8 @@ struct PropertiesChanged;
 namespace KODI::PLAYLIST
 {
 class CPlayList;
+class CPlayListHistory;
+class CPlayListHistoryEntry;
 
 class CPlayListPlayer : public IMsgTargetCallback,
                         public KODI::MESSAGING::IMessageTarget
@@ -83,6 +87,11 @@ public:
    \sa GetCurrentItemIdx
    */
   void SetCurrentItemIdx(int index);
+
+  /*! \brief Count the music playlist as being played again when an item the application queued
+   from it starts without Play(), as one queued after the list was cleared does.
+   */
+  void OnQueuedItemStarted();
 
   int GetNextItemIdx();
 
@@ -172,6 +181,38 @@ public:
 
   bool OnAction(const CAction &action);
 
+  /*! \brief The music playlists that were replaced, interrupted or stopped. */
+  CPlayListHistory& GetHistory() { return *m_history; }
+
+  /*! \brief Load the history kept in a profile folder, as many playlists as the profile keeps. */
+  void LoadHistory(const std::string& folder);
+
+  /*! \brief Save the music playlist to the history if it is being played.
+   Called where this player is about to forget it, and by the application before
+   it closes the player, whose time is gone once it has.
+   \param playedThrough Whether the last item finished rather than being stopped.
+   \return Whether the history holds the playlist.
+   */
+  bool RecordMusicPlaylist(bool playedThrough = false);
+
+  /*! \brief Put back the music playlist that a video took over, when the settings ask for it.
+   Called by the application once nothing is playing.
+   */
+  void RestoreReplacedPlaylist();
+
+  /*! \brief Restore nothing when playback ends, as when it is stopped for quitting, sleeping,
+   logging off, or the TV being switched off or to another source. Can be called from any thread.
+   */
+  void ForgetReplacedPlaylist();
+
+  /*! \brief Replace the music playlist with one from the history and play it
+   from where it was left.
+   \param entry The history entry.
+   \param startPaused Pause once playback has started.
+   \param fromTrackStart Start the track at the beginning rather than the saved second.
+   */
+  bool RestorePlaylist(const CPlayListHistoryEntry& entry, bool startPaused, bool fromTrackStart);
+
 protected:
   /*! \brief Returns true if the given is set to repeat all
    \param playlistId Playlist to be query
@@ -190,12 +231,22 @@ protected:
   void AnnouncePropertyChanged(Id playlistId,
                                const ANNOUNCEMENT::EVENT::PLAYLIST::PropertiesChanged& changed);
 
+  /*! \brief Record the music playlist where something else is about to replace it, and keep it
+   for RestoreReplacedPlaylist() if it was still playing.
+   */
+  void RecordReplacedMusicPlaylist();
+
   bool m_bPlayedFirstFile;
   bool m_bPlaybackStarted;
   int m_iFailedSongs;
   std::chrono::time_point<std::chrono::steady_clock> m_failedSongsStart;
   int m_iCurrentSong;
   Id m_iCurrentPlayList{Id::TYPE_NONE};
+  std::atomic<bool> m_musicPlaylistLive{false};
+  bool m_pauseWhenStarted{false};
+  std::unique_ptr<CPlayListHistory> m_history;
+  std::unique_ptr<CPlayListHistoryEntry> m_replacedPlaylist;
+  CCriticalSection m_replacedPlaylistSection;
   CPlayList* m_PlaylistMusic;
   CPlayList* m_PlaylistVideo;
   CPlayList* m_PlaylistEmpty;

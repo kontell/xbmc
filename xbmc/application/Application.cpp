@@ -93,6 +93,7 @@
 #ifdef HAS_PYTHON
 #include "interfaces/python/XBPython.h"
 #endif
+#include "application/ApplicationEnums.h"
 #include "media/LibraryQuery.h"
 #include "messaging/ApplicationMessenger.h"
 #include "messaging/ThreadMessage.h"
@@ -118,6 +119,7 @@
 #include "platform/Environment.h"
 #include "playlists/PlayList.h"
 #include "playlists/PlayListFactory.h"
+#include "playlists/PlayListHistory.h"
 #include "powermanagement/PowerManager.h"
 #include "profiles/ProfileManager.h"
 #include "pvr/PVRManager.h"
@@ -820,6 +822,13 @@ bool CApplication::Initialize()
   {
     UpdateLibraries();
     SetLoggingIn(false);
+
+    // Media given on the command line plays instead
+    if (CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+            CSettings::SETTING_LOOKANDFEEL_STARTUPACTION) == STARTUP_ACTION_RESTORE_PLAYLIST &&
+        CServiceBroker::GetAppParams()->GetPlaylist().IsEmpty())
+      CServiceBroker::GetAppMessenger()->PostMsg(TMSG_EXECUTE_BUILT_IN, -1, -1, nullptr,
+                                                 "Playlist.Restore(latest)");
   }
 
   m_slowTimer.StartZero();
@@ -1707,6 +1716,10 @@ bool CApplication::Stop(int exitCode)
   bool success = true;
 
   CLog::Log(LOGINFO, "Stopping player");
+  CServiceBroker::GetPlaylistPlayer().ForgetReplacedPlaylist();
+  CServiceBroker::GetPlaylistPlayer().RecordMusicPlaylist();
+  // the job manager that saves it is stopped below
+  CServiceBroker::GetPlaylistPlayer().GetHistory().Flush();
   const auto appPlayer = GetComponent<CApplicationPlayer>();
   appPlayer->ClosePlayer();
 
@@ -1889,6 +1902,7 @@ bool CApplication::PlayMedia(CFileItem& item, const std::string& player, PLAYLIS
       smartpl.OpenAndReadName(item.GetURL());
       PLAYLIST::CPlayList playlist;
       playlist.Add(items);
+      playlist.SetName(smartpl.GetName());
       PLAYLIST::Id smartplPlaylistId = PLAYLIST::Id::TYPE_VIDEO;
 
       // Temporary: the playlist id from the query's type; the playlist rewrite removes this block
@@ -1928,6 +1942,7 @@ bool CApplication::PlayMedia(CFileItem& item, const std::string& player, PLAYLIS
         int track=0;
         if (item.HasProperty("playlist_starting_track"))
           track = (int)item.GetProperty("playlist_starting_track").asInteger();
+        playlist->SetName(PLAYLIST::GetSavedPlayListName(item));
         return ProcessAndStartPlaylist(item.GetPath(), *playlist, playlistId, track);
       }
       else
@@ -2109,6 +2124,7 @@ void CApplication::PlaybackCleanup()
   {
     stackHelper->Clear();
     appPlayer->ResetPlayer();
+    CServiceBroker::GetPlaylistPlayer().RestoreReplacedPlaylist();
   }
 
   if (CServiceBroker::GetAppParams()->IsTestMode())
@@ -2148,6 +2164,7 @@ void CApplication::StopPlaying()
     const auto appPlayer = GetComponent<CApplicationPlayer>();
     if (appPlayer->IsPlaying())
     {
+      CServiceBroker::GetPlaylistPlayer().RecordMusicPlaylist();
       {
         // let script threads into the GUI while we close, or they can deadlock us
         CSingleExit exitGfx(CServiceBroker::GetWinSystem()->GetGfxContext());
@@ -2747,6 +2764,8 @@ bool CApplication::ProcessAndStartPlaylist(const std::string& strPlayList,
 
   // add the items to the playlist player
   CServiceBroker::GetPlaylistPlayer().Add(playlistId, playlist);
+  // the playlist history knows a saved playlist by its name
+  CServiceBroker::GetPlaylistPlayer().GetPlaylist(playlistId).SetName(playlist.GetName());
 
   // if we have a playlist
   if (CServiceBroker::GetPlaylistPlayer().GetPlaylist(playlistId).size())
