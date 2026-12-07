@@ -40,6 +40,8 @@ public class Media implements Serializable
   public static final String MEDIA_TYPE_ALBUM = "album";
   public static final String MEDIA_TYPE_SONG = "song";
   public static final String MEDIA_TYPE_MUSICVIDEO = "musicvideo";
+  public static final String MEDIA_TYPE_TVCHANNEL = "channel";
+  public static final String MEDIA_TYPE_RECORDING = "recording";
 
   public Media()
   {
