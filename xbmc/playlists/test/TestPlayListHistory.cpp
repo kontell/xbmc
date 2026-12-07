@@ -211,6 +211,14 @@ TEST(TestPlayListHistoryEntry, ARepeatHasTheSameTracksTrackAndSecond)
   EXPECT_FALSE(Entry(9, 2, 70.4).IsRepeatOf(entry));
 }
 
+TEST(TestPlayListHistoryEntry, PlayingToTheEndIsNoRepeatOfAStopJustBefore)
+{
+  const PLAYLIST::CPlayListHistoryEntry stopped = Entry(10, 9, 239.6);
+  PLAYLIST::CPlayListHistoryEntry ended = Entry(10, 9, 240.0);
+  ended.playedThrough = true;
+  EXPECT_FALSE(ended.IsRepeatOf(stopped));
+}
+
 TEST(TestPlayListHistoryEntry, ARepeatHasTheSamePartsOfItsFiles)
 {
   const PLAYLIST::CPlayListHistoryEntry entry = Entry(2, 0, 10.0);
