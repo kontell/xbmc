@@ -477,6 +477,12 @@ void CPlayListPlayer::SetCurrentItemIdx(int iSong)
     m_iCurrentSong = iSong;
 }
 
+void CPlayListPlayer::OnQueuedItemStarted()
+{
+  if (m_iCurrentPlayList == Id::TYPE_MUSIC && !g_partyModeManager.IsEnabled())
+    m_musicPlaylistLive = true;
+}
+
 int CPlayListPlayer::GetCurrentItemIdx() const
 {
   return m_iCurrentSong;
