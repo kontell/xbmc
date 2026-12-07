@@ -307,6 +307,9 @@ bool CProfileManager::LoadProfile(unsigned int index)
   if (skin && !m_previousProfileLoadedForLogin)
     skin->SaveSettings();
 
+  // Recorded now, while the outgoing profile's history and settings are the ones loaded
+  CServiceBroker::GetPlaylistPlayer().RecordMusicPlaylist();
+
   // @todo: why is m_settings not used here?
   const std::shared_ptr<CSettings> settings = CServiceBroker::GetSettingsComponent()->GetSettings();
 
