@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <memory>
 #include <mutex>
 
@@ -172,6 +173,7 @@ void CEngineStats::AddStream(unsigned int streamid)
   StreamStats stream;
   stream.m_streamId = streamid;
   stream.m_bufferedTime = 0;
+  stream.m_rateTime = 0;
   stream.m_resampleRatio = 1.0;
   stream.m_syncError = 0;
   stream.m_syncState = CAESyncInfo::AESyncState::SYNC_OFF;
@@ -204,10 +206,12 @@ void CEngineStats::UpdateStream(CActiveAEStream *stream)
       {
         str.m_resampleRatio = stream->m_processingBuffers->GetRR();
         delay += stream->m_processingBuffers->GetDelay();
+        str.m_rateTime = static_cast<double>(stream->m_processingBuffers->GetRateDelay());
       }
       else
       {
         str.m_resampleRatio = 1.0;
+        str.m_rateTime = 0;
       }
 
       std::unique_lock lock(stream->m_statsLock);
@@ -269,6 +273,7 @@ void CEngineStats::GetSyncInfo(CAESyncInfo& info, CActiveAEStream *stream)
     if (str.m_streamId == stream->m_id)
     {
       std::unique_lock lock(stream->m_statsLock);
+      info.rateDelay = status.GetDelay() + str.m_rateTime;
       float buffertime = static_cast<float>(str.m_bufferedTime) + stream->m_bufferedTime;
       status.delay += static_cast<double>(buffertime) * str.m_resampleRatio;
       info.delay = status.GetDelay();
@@ -299,8 +304,16 @@ float CEngineStats::GetCacheTime(CActiveAEStream *stream)
   return delay;
 }
 
-float CEngineStats::GetCacheTotal()
+float CEngineStats::GetCacheTotal(CActiveAEStream* stream)
 {
+  std::unique_lock lock(m_lock);
+  // A stream's input buffers hold MAX_CACHE_LEVEL of its own time, which is all a paused stream
+  // takes, and which plays in less at a ratio below 1.
+  for (const auto& str : m_streamStats)
+  {
+    if (str.m_streamId == stream->m_id)
+      return MAX_CACHE_LEVEL * static_cast<float>(std::min(1.0, str.m_resampleRatio));
+  }
   return MAX_CACHE_LEVEL;
 }
 
@@ -877,10 +890,42 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           return;
         case CActiveAEControlProtocol::STREAMRESAMPLERATIO:
           par = reinterpret_cast<MsgStreamParameter*>(msg->data);
-          if (par->stream->m_processingBuffers)
+          // While the servo resamples it owns the ratio and this one waits; the servo needs
+          // a clock to run.
+          if (par->stream->m_processingBuffers &&
+              (!par->stream->m_resampleMode || !par->stream->m_pClock))
           {
-            par->stream->m_processingBuffers->SetRR(par->parameter.double_par, m_settings.atempoThreshold);
+            // What the sink holds and the stream's stages have made was made at the old ratio, and
+            // the stream's owner moves its clock to the new one when that has played. Sync being
+            // taken meanwhile, as after a resume, leaves audio that is early to it. Between two
+            // ratios within the resampler's range that is a few ms, for a sync client's
+            // corrections, which can come faster than the audio plays out.
+            const double requested = par->parameter.double_par;
+            const double before = par->stream->m_requestedResampleRatio;
+            const bool resampled = fabs(before - 1.0) < m_settings.atempoThreshold &&
+                                   fabs(requested - 1.0) < m_settings.atempoThreshold;
+            if (par->stream->m_pClock && requested != before && !resampled)
+            {
+              AEDelayStatus status;
+              m_stats.GetDelay(status);
+              const double held =
+                  status.GetDelay() +
+                  static_cast<double>(par->stream->m_processingBuffers->GetRateDelay());
+              // output from before a change still playing out is heard first
+              if (par->stream->m_ratioSettle.IsTimePast())
+                par->stream->m_settleRatio = before;
+              par->stream->m_ratioSettle.Set(
+                  std::chrono::milliseconds(std::lround(held * 1000.0)));
+            }
+            par->stream->m_processingBuffers->SetRR(par->parameter.double_par,
+                                                     m_settings.atempoThreshold);
+            // The stats read the stream's cache at its ratio, and a paused stream's would keep
+            // the old one until it plays.
+            m_stats.UpdateStream(par->stream);
           }
+          // Remembered, so that it survives a flush and a re-configuration of the
+          // buffers, and so that SyncStream() can hold it while the servo is off.
+          par->stream->m_requestedResampleRatio = par->parameter.double_par;
           return;
         case CActiveAEControlProtocol::STREAMFFMPEGINFO:
           MsgStreamFFmpegInfo *info;
@@ -1546,7 +1591,7 @@ void CActiveAE::Configure(AEAudioFormat *desiredFmt)
         // if input format does not follow ffmpeg channel mask, we may need to remap channels
         (*it)->InitRemapper();
       }
-      double resampleRatio = 1.0;
+      double resampleRatio = (*it)->m_requestedResampleRatio;
       if (initSink && (*it)->m_processingBuffers)
       {
         resampleRatio = (*it)->m_processingBuffers->GetRR();
@@ -1741,6 +1786,8 @@ void CActiveAE::SFlushStream(CActiveAEStream *stream)
     stream->m_processingSamples.pop_front();
   }
   stream->m_processingBuffers->Flush();
+  // nothing made at an earlier ratio is left to play out
+  stream->m_ratioSettle.SetExpired();
   stream->m_streamPort->Purge();
   stream->m_bufferedTime = 0.0;
   stream->m_paused = false;
@@ -1758,7 +1805,8 @@ void CActiveAE::SFlushStream(CActiveAEStream *stream)
   stream->m_resampleIntegral = 0.0;
   if (stream->m_processingBuffers)
   {
-    stream->m_processingBuffers->SetRR(1.0, m_settings.atempoThreshold);
+    stream->m_processingBuffers->SetRR(stream->m_requestedResampleRatio,
+                                       m_settings.atempoThreshold);
   }
 
   // flush the engine if we only have a single stream
@@ -2715,13 +2763,17 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
     stream->m_processingBuffers->SetRR(stream->CalcResampleRatio(0.0), m_settings.atempoThreshold);
   }
 
+  // Output made at an earlier ratio than the one its owner asked for last is still to be heard
+  const bool settling = !stream->m_ratioSettle.IsTimePast();
+
   if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_START)
   {
     stream->m_syncState = CAESyncInfo::AESyncState::SYNC_MUTE;
     stream->m_syncError.Flush(100ms);
     stream->m_resampleIntegral = 0;
     stream->m_processingBuffers->SetRR(
-        stream->m_resampleMode ? stream->CalcResampleRatio(0.0) : 1.0, m_settings.atempoThreshold);
+        stream->m_resampleMode ? stream->CalcResampleRatio(0.0) : stream->m_requestedResampleRatio,
+        m_settings.atempoThreshold);
     stream->m_lateStartHandedOver = false;
     CLog::Log(LOGDEBUG,"ActiveAE - start sync of audio stream");
   }
@@ -2760,27 +2812,33 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
   // Without resampling, the player moves its clock to the audio once the error exceeds its own
   // limit, but not below it. Audio starting late is therefore left to the player, as skipping it
   // would lose the start of the audio. Not in passthrough, which is muted while the error is
-  // measured anyway, so the error is adjusted here.
+  // measured anyway, so the error is adjusted here. Audio starting early while a ratio settles is
+  // left to the player too: its clock changes speed when the output made before the change has been
+  // heard, and silence ahead of that output would put it off. That error is bounded by the time it
+  // plays in.
   const bool clockFollowsAudio{!stream->m_resampleMode && m_mode != MODE_RAW};
-  const auto keepAudible = [&](double syncError)
+  const auto leftToPlayer = [&](double syncError)
   {
-    return fabs(syncError) <= startThreshold ||
-           (clockFollowsAudio && syncError < 0 && -syncError <= MAX_LATE_START_MS);
+    return clockFollowsAudio && (syncError < 0 || settling) &&
+           fabs(syncError) * (settling ? stream->m_settleRatio : 1.0) <= MAX_LATE_START_MS;
   };
+  const auto keepAudible = [&](double syncError)
+  { return fabs(syncError) <= startThreshold || leftToPlayer(syncError); };
 
   if (newerror && fabs(error) > threshold && stream->m_syncState == CAESyncInfo::AESyncState::SYNC_INSYNC)
   {
     stream->m_syncState = CAESyncInfo::AESyncState::SYNC_ADJUST;
     stream->m_resampleIntegral = 0;
     stream->m_processingBuffers->SetRR(
-        stream->m_resampleMode ? stream->CalcResampleRatio(0.0) : 1.0, m_settings.atempoThreshold);
+        stream->m_resampleMode ? stream->CalcResampleRatio(0.0) : stream->m_requestedResampleRatio,
+        m_settings.atempoThreshold);
     stream->m_lastSyncError = error;
     CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error {:f} above threshold of {:f}", error,
               threshold);
   }
   else if (newerror && stream->m_syncState == CAESyncInfo::AESyncState::SYNC_MUTE)
   {
-    if (clockFollowsAudio && error < 0 && -error <= MAX_LATE_START_MS)
+    if (leftToPlayer(error))
     {
       stream->m_syncState = CAESyncInfo::AESyncState::SYNC_INSYNC;
       stream->m_syncError.Flush(1000ms);
@@ -2927,7 +2985,7 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
         stream->m_resampleIntegral = 0;
         // Start out at the clock's speed, a tempo would fall behind by the next check otherwise
         stream->m_processingBuffers->SetRR(stream->m_resampleMode ? stream->CalcResampleRatio(0.0)
-                                                                  : 1.0,
+                                                                  : stream->m_requestedResampleRatio,
                                            m_settings.atempoThreshold);
         CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error {:f} below threshold of {:f}",
                   error, 30.0);
@@ -2949,7 +3007,9 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
   }
   else if (stream->m_processingBuffers)
   {
-    stream->m_processingBuffers->SetRR(1.0, m_settings.atempoThreshold);
+    // not resampling to the clock: the ratio the stream's owner asked for stands
+    stream->m_processingBuffers->SetRR(stream->m_requestedResampleRatio,
+                                       m_settings.atempoThreshold);
   }
 
   stream->m_syncError.SetErrorInterval(stream->GetErrorInterval());
