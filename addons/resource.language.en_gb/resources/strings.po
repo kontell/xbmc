@@ -26822,5 +26822,5 @@ msgstr ""
 #. Description of setting with label #40915 "Restore after a video"
 #: system/settings/settings.xml
 msgctxt "#40916"
-msgid "When a video takes over from a music playlist, put the playlist back once the video is stopped or ends."
+msgid "When a video takes over from a music playlist, put the playlist back once video playback stops."
 msgstr ""
