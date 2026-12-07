@@ -687,6 +687,7 @@ int PlayOrQueueMedia(const std::vector<std::string>& params,
           playlistPlayer.ClearPlaylist(playlistId);
           playlistPlayer.Reset();
           playlistPlayer.Add(playlistId, items);
+          playlistPlayer.GetPlaylist(playlistId).SetName(PLAYLIST::GetSavedPlayListName(item));
           playlistPlayer.SetCurrentPlaylist(playlistId);
           playlistPlayer.Play(playOffset, "");
         }

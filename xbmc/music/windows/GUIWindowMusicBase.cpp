@@ -676,6 +676,9 @@ void CGUIWindowMusicBase::PlayItem(int iItem)
     CServiceBroker::GetPlaylistPlayer().ClearPlaylist(PLAYLIST::Id::TYPE_MUSIC);
     CServiceBroker::GetPlaylistPlayer().Reset();
     CServiceBroker::GetPlaylistPlayer().Add(PLAYLIST::Id::TYPE_MUSIC, queuedItems);
+    CServiceBroker::GetPlaylistPlayer()
+        .GetPlaylist(PLAYLIST::Id::TYPE_MUSIC)
+        .SetName(PLAYLIST::GetSavedPlayListName(*item));
     CServiceBroker::GetPlaylistPlayer().SetCurrentPlaylist(PLAYLIST::Id::TYPE_MUSIC);
 
     // play!
@@ -714,6 +717,7 @@ void CGUIWindowMusicBase::LoadPlayList(const std::string& strPlayList)
   }
 
   int iSize = pPlayList->size();
+  pPlayList->SetName(PLAYLIST::GetSavedPlayListName(CFileItem(strPlayList, false)));
   if (g_application.ProcessAndStartPlaylist(strPlayList, *pPlayList, PLAYLIST::Id::TYPE_MUSIC))
   {
     if (m_guiState)

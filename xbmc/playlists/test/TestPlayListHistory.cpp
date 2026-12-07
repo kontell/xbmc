@@ -166,6 +166,13 @@ TEST(TestPlayListHistoryEntry, TitleNamesOnlyTheAlbumWhenArtistsDiffer)
   EXPECT_EQ(entry.Title(), "Album");
 }
 
+TEST(TestPlayListHistoryEntry, TitleIsTheNameOfTheSavedPlaylist)
+{
+  PLAYLIST::CPlayListHistoryEntry entry = Entry(3, 0, 0.0);
+  entry.name = "Road trip";
+  EXPECT_EQ(entry.Title(), "Road trip");
+}
+
 TEST(TestPlayListHistoryEntry, UnplayedCountsTheTracksAfterThePlayingOne)
 {
   EXPECT_EQ(Entry(10, 2, 0.0).Unplayed(), 7);
@@ -254,6 +261,22 @@ TEST_F(TestPlayListHistory, AddKeepsThePlaylistAndPersistsIt)
   EXPECT_EQ(entry.tracks[1].artist, "Artist");
   EXPECT_EQ(entry.tracks[1].album, "Album");
   EXPECT_EQ(entry.tracks[1].duration, 210);
+}
+
+TEST_F(TestPlayListHistory, AddKeepsTheNameOfTheSavedPlaylist)
+{
+  PLAYLIST::CPlayList playlist;
+  playlist.Add(Item("/music/1.flac", "One", "Artist", "Album", 200));
+  playlist.SetName("Road trip");
+
+  PLAYLIST::CPlayListHistory history(m_folder);
+  history.Add(PLAYLIST::CPlayListHistoryEntry::FromPlayList(playlist, 0, 12.0, false));
+  history.Flush();
+
+  PLAYLIST::CPlayListHistory reloaded(m_folder);
+  const std::vector<PLAYLIST::CPlayListHistoryEntry> entries = reloaded.Entries();
+  ASSERT_EQ(entries.size(), 1u);
+  EXPECT_EQ(entries.front().name, "Road trip");
 }
 
 TEST_F(TestPlayListHistory, AddPutsTheNewestFirstAndSkipsARepeat)

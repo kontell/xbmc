@@ -1885,6 +1885,7 @@ bool CApplication::PlayMedia(CFileItem& item, const std::string& player, PLAYLIS
       smartpl.OpenAndReadName(item.GetURL());
       PLAYLIST::CPlayList playlist;
       playlist.Add(items);
+      playlist.SetName(smartpl.GetName());
       PLAYLIST::Id smartplPlaylistId = PLAYLIST::Id::TYPE_VIDEO;
 
       // Temporary: the playlist id from the query's type; the playlist rewrite removes this block
@@ -1924,6 +1925,7 @@ bool CApplication::PlayMedia(CFileItem& item, const std::string& player, PLAYLIS
         int track=0;
         if (item.HasProperty("playlist_starting_track"))
           track = (int)item.GetProperty("playlist_starting_track").asInteger();
+        playlist->SetName(PLAYLIST::GetSavedPlayListName(item));
         return ProcessAndStartPlaylist(item.GetPath(), *playlist, playlistId, track);
       }
       else
@@ -2744,6 +2746,8 @@ bool CApplication::ProcessAndStartPlaylist(const std::string& strPlayList,
 
   // add the items to the playlist player
   CServiceBroker::GetPlaylistPlayer().Add(playlistId, playlist);
+  // the playlist history knows a saved playlist by its name
+  CServiceBroker::GetPlaylistPlayer().GetPlaylist(playlistId).SetName(playlist.GetName());
 
   // if we have a playlist
   if (CServiceBroker::GetPlaylistPlayer().GetPlaylist(playlistId).size())

@@ -11,7 +11,9 @@
 #include "FileItem.h"
 #include "FileItemList.h"
 #include "URL.h"
+#include "media/LibraryQuery.h"
 #include "music/MusicFileItemClassify.h"
+#include "network/NetworkFileItemClassify.h"
 #include "playlists/PlayListFactory.h"
 #include "pvr/PVRItem.h"
 #include "utils/ItemProperties.h"
@@ -36,6 +38,26 @@ bool IsSmartPlayList(const CFileItem& item)
     return true;
 
   return item.GetURL().HasExtension(".xsp");
+}
+
+std::string GetSavedPlayListName(const CFileItem& item)
+{
+  std::string path{item.GetPath()};
+  URIUtils::RemoveSlashAtEnd(path);
+  if (IsSmartPlayList(item))
+  {
+    // a listing labels a smart playlist with its name
+    if (!item.GetLabel().empty())
+      return item.GetLabel();
+    MEDIA::CLibraryQuery query;
+    return query.OpenAndReadName(CURL(path)) ? query.GetName() : "";
+  }
+
+  const CFileItem file{path, false};
+  if (!IsPlayList(file) || NETWORK::IsInternetStream(file) ||
+      URIUtils::HasExtension(path, ".strm|.url"))
+    return "";
+  return URIUtils::ReplaceExtension(URIUtils::GetFileName(path), "");
 }
 
 namespace

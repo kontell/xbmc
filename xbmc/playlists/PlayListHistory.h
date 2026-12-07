@@ -43,6 +43,8 @@ class CPlayListHistoryEntry
 {
 public:
   std::vector<CPlayListHistoryTrack> tracks;
+  // The saved playlist the tracks were played from, if they were.
+  std::string name;
   int position{0};
   double seconds{0.0};
   bool playedThrough{false};
