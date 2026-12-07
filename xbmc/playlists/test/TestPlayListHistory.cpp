@@ -432,6 +432,31 @@ TEST_F(TestPlayListHistoryLibrary, GetItemsQueuesTheLibrarySongForATrackThatHasO
   EXPECT_EQ(items[2]->GetPath(), "/music/elsewhere/3.flac");
 }
 
+TEST_F(TestPlayListHistoryLibrary, GetItemsQueuesTheSavedTrackWhenNoCueSheetSongIsIt)
+{
+  const std::string file = "/music/tones/tones.flac";
+  CAlbum album;
+  album.strAlbum = "Tones";
+  album.songs.emplace_back(CueSong(file, "Tone", 1, 0, 40000));
+  album.songs.emplace_back(CueSong(file, "High", 2, 40000, 0));
+  ASSERT_TRUE(m_db.AddAlbum(album, -1));
+
+  // The whole file, saved before its cue sheet was scanned, and a part the cue sheet lost since
+  PLAYLIST::CPlayListHistoryEntry entry;
+  entry.tracks.push_back(SavedTrack(file, "tones"));
+  entry.tracks.push_back(SavedTrack(file, "Low", 80000, 120000));
+
+  CFileItemList items;
+  entry.GetItems(items, &m_db);
+  ASSERT_EQ(items.Size(), 2);
+  EXPECT_EQ(items[0]->GetMusicInfoTag()->GetDatabaseId(), -1);
+  EXPECT_EQ(items[0]->GetStartOffset(), 0);
+  EXPECT_EQ(items[0]->GetEndOffset(), 0);
+  EXPECT_EQ(items[1]->GetMusicInfoTag()->GetDatabaseId(), -1);
+  EXPECT_EQ(items[1]->GetStartOffset(), 80000);
+  EXPECT_EQ(items[1]->GetEndOffset(), 120000);
+}
+
 TEST_F(TestPlayListHistory, AddReplacesTheSavedHistory)
 {
   PLAYLIST::CPlayListHistory history(m_folder);
