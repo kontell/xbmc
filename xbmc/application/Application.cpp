@@ -823,8 +823,10 @@ bool CApplication::Initialize()
     UpdateLibraries();
     SetLoggingIn(false);
 
+    // Media given on the command line plays instead
     if (CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
-            CSettings::SETTING_LOOKANDFEEL_STARTUPACTION) == STARTUP_ACTION_RESTORE_PLAYLIST)
+            CSettings::SETTING_LOOKANDFEEL_STARTUPACTION) == STARTUP_ACTION_RESTORE_PLAYLIST &&
+        CServiceBroker::GetAppParams()->GetPlaylist().IsEmpty())
       CServiceBroker::GetAppMessenger()->PostMsg(TMSG_EXECUTE_BUILT_IN, -1, -1, nullptr,
                                                  "Playlist.Restore(latest)");
   }
