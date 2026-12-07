@@ -643,6 +643,7 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
                         param, item);
         CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(msg);
         CServiceBroker::GetPlaylistPlayer().SetCurrentItemIdx(m_app.m_nextPlaylistItem);
+        CServiceBroker::GetPlaylistPlayer().OnQueuedItemStarted();
         m_app.SetCurrentFileItem(std::make_shared<CFileItem>(*item));
       }
       CServiceBroker::GetGUI()->GetInfoManager().SetCurrentItem(*m_app.m_itemCurrentFile);

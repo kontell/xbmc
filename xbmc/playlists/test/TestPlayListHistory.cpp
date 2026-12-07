@@ -166,6 +166,13 @@ TEST(TestPlayListHistoryEntry, TitleNamesOnlyTheAlbumWhenArtistsDiffer)
   EXPECT_EQ(entry.Title(), "Album");
 }
 
+TEST(TestPlayListHistoryEntry, TitleIsTheNameOfTheSavedPlaylist)
+{
+  PLAYLIST::CPlayListHistoryEntry entry = Entry(3, 0, 0.0);
+  entry.name = "Road trip";
+  EXPECT_EQ(entry.Title(), "Road trip");
+}
+
 TEST(TestPlayListHistoryEntry, UnplayedCountsTheTracksAfterThePlayingOne)
 {
   EXPECT_EQ(Entry(10, 2, 0.0).Unplayed(), 7);
@@ -204,11 +211,23 @@ TEST(TestPlayListHistoryEntry, ARepeatHasTheSameTracksTrackAndSecond)
   EXPECT_FALSE(Entry(9, 2, 70.4).IsRepeatOf(entry));
 }
 
+TEST(TestPlayListHistoryEntry, PlayingToTheEndIsNoRepeatOfAStopJustBefore)
+{
+  const PLAYLIST::CPlayListHistoryEntry stopped = Entry(10, 9, 239.6);
+  PLAYLIST::CPlayListHistoryEntry ended = Entry(10, 9, 240.0);
+  ended.playedThrough = true;
+  EXPECT_FALSE(ended.IsRepeatOf(stopped));
+}
+
 TEST(TestPlayListHistoryEntry, ARepeatHasTheSamePartsOfItsFiles)
 {
   const PLAYLIST::CPlayListHistoryEntry entry = Entry(2, 0, 10.0);
   PLAYLIST::CPlayListHistoryEntry other = entry;
   other.tracks[1].startOffset = 40000;
+  EXPECT_FALSE(other.IsRepeatOf(entry));
+  // A file's first cue sheet track starts where the whole file does
+  other = entry;
+  other.tracks[0].endOffset = 40000;
   EXPECT_FALSE(other.IsRepeatOf(entry));
 }
 
@@ -254,6 +273,22 @@ TEST_F(TestPlayListHistory, AddKeepsThePlaylistAndPersistsIt)
   EXPECT_EQ(entry.tracks[1].artist, "Artist");
   EXPECT_EQ(entry.tracks[1].album, "Album");
   EXPECT_EQ(entry.tracks[1].duration, 210);
+}
+
+TEST_F(TestPlayListHistory, AddKeepsTheNameOfTheSavedPlaylist)
+{
+  PLAYLIST::CPlayList playlist;
+  playlist.Add(Item("/music/1.flac", "One", "Artist", "Album", 200));
+  playlist.SetName("Road trip");
+
+  PLAYLIST::CPlayListHistory history(m_folder);
+  history.Add(PLAYLIST::CPlayListHistoryEntry::FromPlayList(playlist, 0, 12.0, false), 20);
+  history.Flush();
+
+  PLAYLIST::CPlayListHistory reloaded(m_folder);
+  const std::vector<PLAYLIST::CPlayListHistoryEntry> entries = reloaded.Entries();
+  ASSERT_EQ(entries.size(), 1u);
+  EXPECT_EQ(entries.front().name, "Road trip");
 }
 
 TEST_F(TestPlayListHistory, AddPutsTheNewestFirstAndSkipsARepeat)
@@ -304,8 +339,8 @@ TEST_F(TestPlayListHistory, LoadKeepsTheNewestOfTheEntriesWithTheSameTracks)
   std::string xml{"<playlisthistory version=\"1\">"};
   for (const auto& [seconds, path] :
        {std::pair{30, "/music/1.flac"}, {20, "/music/2.flac"}, {10, "/music/1.flac"}})
-    xml += "<playlist position=\"0\" seconds=\"" + std::to_string(seconds) +
-           "\"><track><path>" + path + "</path></track></playlist>";
+    xml += "<playlist position=\"0\" seconds=\"" + std::to_string(seconds) + "\"><track><path>" +
+           path + "</path></track></playlist>";
   xml += "</playlisthistory>";
   ASSERT_EQ(file.Write(xml.data(), xml.size()), static_cast<ssize_t>(xml.size()));
   file.Close();
@@ -370,8 +405,8 @@ TEST_F(TestPlayListHistoryLibrary, GetItemsQueuesTheLibrarySongForATrackThatHasO
   ASSERT_TRUE(m_db.AddAlbum(album, -1));
 
   PLAYLIST::CPlayListHistoryEntry entry;
-  for (const std::string& path : {plugin.strFileName, file.strFileName,
-                                  std::string("/music/elsewhere/3.flac")})
+  for (const std::string& path :
+       {plugin.strFileName, file.strFileName, std::string("/music/elsewhere/3.flac")})
   {
     PLAYLIST::CPlayListHistoryTrack track;
     track.path = path;
@@ -395,6 +430,31 @@ TEST_F(TestPlayListHistoryLibrary, GetItemsQueuesTheLibrarySongForATrackThatHasO
   EXPECT_EQ(items[2]->GetMusicInfoTag()->GetDatabaseId(), -1);
   EXPECT_EQ(items[2]->GetMusicInfoTag()->GetTitle(), "Saved");
   EXPECT_EQ(items[2]->GetPath(), "/music/elsewhere/3.flac");
+}
+
+TEST_F(TestPlayListHistoryLibrary, GetItemsQueuesTheSavedTrackWhenNoCueSheetSongIsIt)
+{
+  const std::string file = "/music/tones/tones.flac";
+  CAlbum album;
+  album.strAlbum = "Tones";
+  album.songs.emplace_back(CueSong(file, "Tone", 1, 0, 40000));
+  album.songs.emplace_back(CueSong(file, "High", 2, 40000, 0));
+  ASSERT_TRUE(m_db.AddAlbum(album, -1));
+
+  // The whole file, saved before its cue sheet was scanned, and a part the cue sheet lost since
+  PLAYLIST::CPlayListHistoryEntry entry;
+  entry.tracks.push_back(SavedTrack(file, "tones"));
+  entry.tracks.push_back(SavedTrack(file, "Low", 80000, 120000));
+
+  CFileItemList items;
+  entry.GetItems(items, &m_db);
+  ASSERT_EQ(items.Size(), 2);
+  EXPECT_EQ(items[0]->GetMusicInfoTag()->GetDatabaseId(), -1);
+  EXPECT_EQ(items[0]->GetStartOffset(), 0);
+  EXPECT_EQ(items[0]->GetEndOffset(), 0);
+  EXPECT_EQ(items[1]->GetMusicInfoTag()->GetDatabaseId(), -1);
+  EXPECT_EQ(items[1]->GetStartOffset(), 80000);
+  EXPECT_EQ(items[1]->GetEndOffset(), 120000);
 }
 
 TEST_F(TestPlayListHistory, AddReplacesTheSavedHistory)

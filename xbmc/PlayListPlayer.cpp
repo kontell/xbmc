@@ -148,7 +148,7 @@ bool CPlayListPlayer::OnMessage(CGUIMessage &message)
       }
     }
     break;
-  case GUI_MSG_PLAYBACK_AVSTARTED:
+    case GUI_MSG_PLAYBACK_AVSTARTED:
     {
       // Audio taking over keeps the music playlist from coming back. A stop can come before this
       // message, and the player then no longer tells what it played.
@@ -481,6 +481,12 @@ void CPlayListPlayer::SetCurrentItemIdx(int iSong)
 {
   if (iSong >= -1 && iSong < GetPlaylist(m_iCurrentPlayList).size())
     m_iCurrentSong = iSong;
+}
+
+void CPlayListPlayer::OnQueuedItemStarted()
+{
+  if (m_iCurrentPlayList == Id::TYPE_MUSIC && !g_partyModeManager.IsEnabled())
+    m_musicPlaylistLive = true;
 }
 
 int CPlayListPlayer::GetCurrentItemIdx() const
@@ -955,6 +961,8 @@ bool CPlayListPlayer::RestorePlaylist(const CPlayListHistoryEntry& entry,
   entry.GetItems(items);
   if (items.IsEmpty())
     return false;
+  if (!g_passwordManager.IsMusicUnlocked())
+    return false;
 
   const auto [position, seconds] = entry.Start(fromTrackStart);
   const CFileItemPtr resumed = seconds > 0.0 ? items.Get(position) : nullptr;
@@ -971,19 +979,24 @@ bool CPlayListPlayer::RestorePlaylist(const CPlayListHistoryEntry& entry,
       resumed->SetStartOffset(offset);
   }
 
+  // Party mode would drop the restored tracks before the current one and queue its own
+  if (g_partyModeManager.IsEnabled())
+    g_partyModeManager.Disable();
+
   // Clearing records the playlist being replaced, so it comes before SetShuffle() reorders it.
   ClearPlaylist(Id::TYPE_MUSIC);
   Reset();
   // Add() reshuffles a shuffled list, which would lose the saved order.
   SetShuffle(Id::TYPE_MUSIC, false);
   Add(Id::TYPE_MUSIC, items);
+  GetPlaylist(Id::TYPE_MUSIC).SetName(entry.name);
   SetCurrentPlaylist(Id::TYPE_MUSIC);
 
   const bool hasIcon = CServiceBroker::GetGUI()->GetTextureManager().HasTexture(
       ART::DEFAULT::MUSIC_PLAYLIST_HISTORY);
   CGUIDialogKaiToast::QueueNotification(
       hasIcon ? ART::DEFAULT::MUSIC_PLAYLIST_HISTORY : ART::DEFAULT::ICON_INFO,
-      CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(40906), entry.Title());
+      CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(40875), entry.Title());
 
   m_pauseWhenStarted = startPaused;
   const bool started = Play(position, "");

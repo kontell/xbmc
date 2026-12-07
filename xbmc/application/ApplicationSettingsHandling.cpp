@@ -248,7 +248,7 @@ void CApplicationSettingsHandling::SettingOptionsStartupActionsFiller(
 
   if (CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
           CSettings::SETTING_MUSICPLAYER_PLAYLISTHISTORYSIZE) > 0)
-    list.emplace_back(strings.Get(40914), STARTUP_ACTION_RESTORE_PLAYLIST);
+    list.emplace_back(strings.Get(40883), STARTUP_ACTION_RESTORE_PLAYLIST);
   else if (current == STARTUP_ACTION_RESTORE_PLAYLIST)
     current = STARTUP_ACTION_NONE;
 }

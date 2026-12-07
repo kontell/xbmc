@@ -86,7 +86,7 @@ static int RestorePlaylist(const std::vector<std::string>& params)
   {
     // The dialog form says why nothing is listed; 'latest', which runs at startup, stays silent.
     if (!latest)
-      MESSAGING::HELPERS::ShowOKDialogText(CVariant{40900}, CVariant{40901});
+      MESSAGING::HELPERS::ShowOKDialogText(CVariant{40873}, CVariant{40874});
     return 0;
   }
 
@@ -111,7 +111,7 @@ static int RestorePlaylist(const std::vector<std::string>& params)
     }
 
     dialog->Reset();
-    dialog->SetHeading(CVariant{40900});
+    dialog->SetHeading(CVariant{40873});
     dialog->SetUseDetails(true);
     dialog->SetItems(items);
     dialog->Open();
@@ -690,6 +690,7 @@ int PlayOrQueueMedia(const std::vector<std::string>& params,
           playlistPlayer.ClearPlaylist(playlistId);
           playlistPlayer.Reset();
           playlistPlayer.Add(playlistId, items);
+          playlistPlayer.GetPlaylist(playlistId).SetName(PLAYLIST::GetSavedPlayListName(item));
           playlistPlayer.SetCurrentPlaylist(playlistId);
           playlistPlayer.Play(playOffset, "");
         }

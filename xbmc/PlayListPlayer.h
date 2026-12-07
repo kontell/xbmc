@@ -88,6 +88,11 @@ public:
    */
   void SetCurrentItemIdx(int index);
 
+  /*! \brief Count the music playlist as being played again when an item the application queued
+   from it starts without Play(), as one queued after the list was cleared does.
+   */
+  void OnQueuedItemStarted();
+
   int GetNextItemIdx();
 
   /*! \brief Get the index in the playlist that is offset away from the current index in the current playlist.

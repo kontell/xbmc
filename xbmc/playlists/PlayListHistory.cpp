@@ -80,6 +80,8 @@ int CPlayListHistoryEntry::Unplayed() const
 
 std::string CPlayListHistoryEntry::Title() const
 {
+  if (!name.empty())
+    return name;
   if (tracks.empty())
     return StringUtils::Format("0 {}", Localized(36921));
 
@@ -106,7 +108,7 @@ std::string CPlayListHistoryEntry::Title() const
   {
     if (tracks.size() == 1)
       return playing.title;
-    return StringUtils::Format(Localized(40905), playing.title,
+    return StringUtils::Format(Localized(40872), playing.title,
                                static_cast<int>(tracks.size()) - 1);
   }
   return StringUtils::Format("{} {}", tracks.size(), Localized(36921));
@@ -116,12 +118,12 @@ std::string CPlayListHistoryEntry::Detail() const
 {
   std::string when = saved.IsValid() ? saved.GetAsLocalizedDateTime(false, false) : "";
   if (playedThrough)
-    return Localized(40903) + "[CR]" + when;
+    return Localized(40870) + "[CR]" + when;
 
   if (seconds >= 1.0)
-    when = StringUtils::Format(Localized(40904), when,
+    when = StringUtils::Format(Localized(40871), when,
                                StringUtils::SecondsToTimeString(static_cast<long>(seconds)));
-  return StringUtils::Format(Localized(40902), Current() + 1, static_cast<int>(tracks.size()),
+  return StringUtils::Format(Localized(40869), Current() + 1, static_cast<int>(tracks.size()),
                              Unplayed()) +
          "[CR]" + when;
 }
@@ -142,14 +144,14 @@ std::pair<int, double> CPlayListHistoryEntry::Start(bool fromTrackStart) const
 
 bool CPlayListHistoryEntry::HasTracksOf(const CPlayListHistoryEntry& other) const
 {
-  return std::ranges::equal(tracks, other.tracks,
-                            [](const auto& a, const auto& b)
-                            { return a.path == b.path && a.startOffset == b.startOffset; });
+  return std::ranges::equal(
+      tracks, other.tracks, [](const auto& a, const auto& b)
+      { return a.path == b.path && a.startOffset == b.startOffset && a.endOffset == b.endOffset; });
 }
 
 bool CPlayListHistoryEntry::IsRepeatOf(const CPlayListHistoryEntry& other) const
 {
-  return position == other.position &&
+  return position == other.position && playedThrough == other.playedThrough &&
          std::abs(seconds - other.seconds) < REPEAT_TOLERANCE_SECONDS && HasTracksOf(other);
 }
 
@@ -185,15 +187,19 @@ void CPlayListHistoryEntry::GetItems(CFileItemList& items, CMusicDatabase* libra
       if (song != songs->second.end() && !song->second.empty())
       {
         // A cue sheet gives several songs one file; take the one that was saved, by where it
-        // starts, else by title.
+        // starts, else by title. A whole file's only song is the one, whatever its title now.
         const std::vector<CSong>& candidates = song->second;
         auto found = part ? std::ranges::find(candidates, track.startOffset, &CSong::iStartOffset)
                           : candidates.end();
         if (found == candidates.end())
           found = std::ranges::find(candidates, track.title, &CSong::strTitle);
-        const CSong& chosen = found != candidates.end() ? *found : candidates.front();
-        item = std::make_shared<CFileItem>(chosen);
-        item->SetDynPath(chosen.strFileName);
+        if (found == candidates.end() && !part && candidates.size() == 1)
+          found = candidates.begin();
+        if (found != candidates.end())
+        {
+          item = std::make_shared<CFileItem>(*found);
+          item->SetDynPath(found->strFileName);
+        }
       }
     }
 
@@ -303,6 +309,7 @@ CPlayListHistoryEntry CPlayListHistoryEntry::FromPlayList(const CPlayList& playl
   entry.seconds = std::max(0.0, seconds);
   entry.playedThrough = playedThrough;
   entry.saved = CDateTime::GetCurrentDateTime();
+  entry.name = playlist.GetName();
   return entry;
 }
 
@@ -409,6 +416,7 @@ void CPlayListHistory::Store::Load()
     entry.seconds = node->DoubleAttribute("seconds", 0.0);
     entry.playedThrough = node->BoolAttribute("playedthrough", false);
     entry.saved.SetFromDBDateTime(XMLUtils::GetAttribute(node, "saved"));
+    entry.name = XMLUtils::GetAttribute(node, "name");
     for (const tinyxml2::XMLElement* trackNode = node->FirstChildElement("track"); trackNode;
          trackNode = trackNode->NextSiblingElement("track"))
     {
@@ -426,9 +434,8 @@ void CPlayListHistory::Store::Load()
         entry.tracks.emplace_back(std::move(track));
     }
     // A file from before there was one entry for each list of tracks can hold older ones of it
-    if (!entry.tracks.empty() &&
-        std::ranges::none_of(entries, [&entry](const auto& newer)
-                             { return newer->HasTracksOf(entry); }))
+    if (!entry.tracks.empty() && std::ranges::none_of(entries, [&entry](const auto& newer)
+                                                      { return newer->HasTracksOf(entry); }))
       entries.emplace_back(std::make_shared<const CPlayListHistoryEntry>(std::move(entry)));
   }
 }
@@ -464,6 +471,8 @@ bool CPlayListHistory::Store::Save(const std::string& file, const Entries& entri
   {
     tinyxml2::XMLElement* node = doc.NewElement("playlist");
     node->SetAttribute("saved", entry->saved.GetAsDBDateTime().c_str());
+    if (!entry->name.empty())
+      node->SetAttribute("name", entry->name.c_str());
     node->SetAttribute("position", entry->position);
     node->SetAttribute("seconds", StringUtils::Format("{:.3f}", entry->seconds).c_str());
     node->SetAttribute("playedthrough", entry->playedThrough);
