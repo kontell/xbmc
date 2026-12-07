@@ -7,7 +7,8 @@ set(SOURCES LibraryQuery.cpp
             MediaSection.cpp
             MediaType.cpp)
 
-set(HEADERS LibraryQuery.h
+set(HEADERS ChapterDetails.h
+            LibraryQuery.h
             LibraryQueryDatabase.h
             LibraryQueryFileItemListModifier.h
             LibraryQueryReferences.h
