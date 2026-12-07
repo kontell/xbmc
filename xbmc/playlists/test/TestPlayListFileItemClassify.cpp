@@ -98,6 +98,14 @@ TEST(TestPlayListFileItemClassify, ASavedPlayListGoesByItsName)
   EXPECT_EQ(PLAYLIST::GetSavedPlayListName(smart), "Evening mix");
 }
 
+TEST(TestPlayListFileItemClassify, ASavedPlayListNameIsDecodedWhereItsPathIsEncoded)
+{
+  EXPECT_EQ(PLAYLIST::GetSavedPlayListName(CFileItem("dav://nas/music/Road%20trip.m3u", false)),
+            "Road trip");
+  EXPECT_EQ(PLAYLIST::GetSavedPlayListName(CFileItem("/music/100%25 hits.m3u", false)),
+            "100%25 hits");
+}
+
 TEST(TestPlayListFileItemClassify, OnlyASavedPlayListHasASavedPlayListName)
 {
   EXPECT_EQ(PLAYLIST::GetSavedPlayListName(CFileItem("http://radio.example/listen.pls", false)),

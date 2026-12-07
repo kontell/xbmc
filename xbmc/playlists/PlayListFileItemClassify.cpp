@@ -57,7 +57,10 @@ std::string GetSavedPlayListName(const CFileItem& item)
   if (!IsPlayList(file) || NETWORK::IsInternetStream(file) ||
       URIUtils::HasExtension(path, ".strm|.url"))
     return "";
-  return URIUtils::ReplaceExtension(URIUtils::GetFileName(path), "");
+  std::string name{URIUtils::GetFileName(path)};
+  if (URIUtils::HasEncodedFilename(CURL{path}))
+    name = CURL::Decode(name);
+  return URIUtils::ReplaceExtension(name, "");
 }
 
 namespace
