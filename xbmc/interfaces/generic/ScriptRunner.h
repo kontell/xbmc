@@ -54,9 +54,8 @@ protected:
   /*!
    * \brief Run the add-on script for the given URL and wait for its result.
    *
-   * \param quietTime How long the caller can wait before the GUI shows that it is waiting.
-   *        On the GUI thread the wait is under the busy dialog; for this long first the GUI
-   *        runs on as it is, with no dialog. Nothing on another thread.
+   * \param quietTime On the GUI thread, how long the wait runs before the busy dialog is
+   *        shown, see CGUIDialogBusy::WaitOnEvent.
    */
   bool RunScript(const ADDON::AddonPtr& addon,
                  const CURL& url,

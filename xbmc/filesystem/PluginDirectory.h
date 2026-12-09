@@ -57,9 +57,8 @@ public:
   \param strPath the plugin path to resolve.
   \param resultItem the item to resolve it into.
   \param resume whether the plugin is told that playback resumes.
-  \param quietTime how long the caller can wait before the GUI shows that it is waiting:
-  the GUI runs on as it is for that long, and the busy dialog follows as usual. On the GUI
-  thread only; a wait on another thread shows nothing anyway.
+  \param quietTime on the GUI thread, how long the wait runs before the busy dialog is shown,
+  see CGUIDialogBusy::WaitOnEvent.
   \return false if the plugin failed or was cancelled, true otherwise.
   */
   static bool GetPluginResult(const std::string& strPath,

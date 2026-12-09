@@ -708,7 +708,7 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
 
         XFILE::CPluginDirectory::GetPluginResult(url.Get(), file, false, quietTime);
 
-        // The GUI was in use while the plugin answered. If playback moved on to another item
+        // The render loop ran while the plugin answered. If playback moved on to another item
         // meanwhile (a track skip, a new selection), or the playlist was edited at this place
         // (an item removed, inserted or moved), the item asked for is no longer the next one:
         // queued now, it would play behind the new one, which asks for a next of its own, or

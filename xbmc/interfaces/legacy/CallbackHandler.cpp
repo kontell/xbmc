@@ -12,7 +12,6 @@
 #include "commons/Exception.h"
 #include "utils/log.h"
 
-#include <algorithm>
 #include <deque>
 #include <map>
 #include <mutex>
@@ -29,26 +28,16 @@ namespace XBMCAddon
   };
 
   //********************************************************************
-  // This holds the callback messages which will be executed, one queue per
-  //  thread that will execute them (keyed by the handler's queueKey). A pump
-  //  takes the messages of its own queue, oldest first, and never looks at
-  //  another thread's: a thread that does not pump leaves its own messages
-  //  waiting and costs every other thread nothing. It doesn't seem to work
-  //  correctly with the Ref object so we'll go with Ref*'s
-  //********************************************************************
-  typedef std::deque<AddonClass::Ref<AsyncCallbackMessage>> CallbackQueue;
-  typedef std::map<const void*, CallbackQueue> CallbackQueues;
+  // This holds the callback messages which will be executed. It doesn't
+  //  seem to work correctly with the Ref object so we'll go with Ref*'s
+  using CallbackQueue = std::deque<AddonClass::Ref<AsyncCallbackMessage>>;
+  // One queue per thread that executes callbacks, by the queueKey of its handlers
+  using CallbackQueues = std::map<const void*, CallbackQueue>;
   //********************************************************************
 
   static CCriticalSection critSection;
   static CallbackQueues g_callQueues;
   static bool g_callQueueClosed = false;
-
-  RetardedAsyncCallbackHandler::RetardedAsyncCallbackHandler(const void* queueKey)
-    : m_queueKey(queueKey)
-  {
-    XBMC_TRACE;
-  }
 
   void RetardedAsyncCallbackHandler::invokeCallback(Callback* cb)
   {
@@ -60,19 +49,7 @@ namespace XBMCAddon
       AddonClass::Ref<Callback> discard(cb);
       return;
     }
-    g_callQueues[m_queueKey].emplace_back(new AsyncCallbackMessage(cb, this));
-  }
-
-  RetardedAsyncCallbackHandler::~RetardedAsyncCallbackHandler()
-  {
-    XBMC_TRACE;
-    // A queued message holds a reference to its handler, so no message of
-    //  this handler is in a queue when it is destroyed. A pump pops its
-    //  message before it releases it, so from makePendingCalls this runs
-    //  with the message already gone. clearPendingCalls' erase-remove
-    //  overwrites a removed message while it is still an element, and the
-    //  queues' own destruction at exit destroys one in place: from either,
-    //  the queues must not be touched from inside this.
+    g_callQueues[queueKey()].push_back(new AsyncCallbackMessage(cb, this));
   }
 
   void RetardedAsyncCallbackHandler::makePendingCalls(const void* queueKey)
@@ -82,23 +59,22 @@ namespace XBMCAddon
     CallbackQueues::iterator queue = g_callQueues.find(queueKey);
     while (queue != g_callQueues.end() && !queue->second.empty())
     {
-      {
-        // remove it from the queue. No matter what we're done with
-        //  this. Even if it doesn't execute for some reason.
-        AddonClass::Ref<AsyncCallbackMessage> p(queue->second.front());
-        queue->second.pop_front();
+      // remove it from the queue. No matter what we're done with
+      //  this. Even if it doesn't execute for some reason.
+      AddonClass::Ref<AsyncCallbackMessage> p(queue->second.front());
+      queue->second.pop_front();
 
+      // only call when we are in the right thread state. The queue is this
+      //  thread's own, so otherwise the object has gone since the message
+      //  was queued, and the message with it
+      if(p->handler->isStateOk(p->cb->getObject()))
+      {
         // we need to release the critSection lock prior to grabbing the
         //  lock on the object. Not doing so results in deadlocks. We no
         //  longer are accessing the queue so it's fine to do this now
-        XBMCAddonUtils::InvertSingleLockGuard unlock(lock);
-
-        // the queue is this thread's, but the object may have been
-        //  unregistered since the message was queued (its interpreter
-        //  ending, the object deallocating): then the message is dropped,
-        //  as clearPendingCalls would have dropped it.
-        if (p->handler->isStateOk(p->cb->getObject()))
         {
+          XBMCAddonUtils::InvertSingleLockGuard unlock(lock);
+
           // make sure the object is not deallocating
 
           // we need to grab the object lock to see if the object of the call
@@ -126,18 +102,15 @@ namespace XBMCAddon
             }
           }
         }
-        // the lock is taken back here, and then the message is released:
-        //  that may be the last reference to its callback and handler, so
-        //  it happens before the queue is looked up again below, with no
-        //  iterator held across it.
-      }
 
-      // the queue may have been removed and re-created by another thread
-      //  while the lock was released, so it is looked up again rather than
-      //  reached through the old iterator
-      queue = g_callQueues.find(queueKey);
+        // since the state of the iterator may have been corrupted by
+        //  the changing state of the list from another thread during
+        //  the releasing of the lock in the immediately preceding
+        //  codeblock, we need to reset it before continuing the loop
+        queue = g_callQueues.find(queueKey);
+      }
     }
-    if (queue != g_callQueues.end() && queue->second.empty())
+    if (queue != g_callQueues.end())
       g_callQueues.erase(queue);
   }
 
@@ -162,21 +135,24 @@ namespace XBMCAddon
     while (queue != g_callQueues.end())
     {
       CallbackQueue& messages = queue->second;
-      messages.erase(std::remove_if(messages.begin(), messages.end(),
-                                    [userData](const AddonClass::Ref<AsyncCallbackMessage>& p)
-                                    {
-                                      if (!p->handler->shouldRemoveCallback(p->cb->getObject(),
-                                                                            userData))
-                                        return false;
+      CallbackQueue::iterator iter = messages.begin();
+      while (iter != messages.end())
+      {
+        AddonClass::Ref<AsyncCallbackMessage> p(*iter);
+
+        if (p->handler->shouldRemoveCallback(p->cb->getObject(), userData))
+        {
 #ifdef ENABLE_XBMC_TRACE_API
-                                      CLog::Log(LOGDEBUG,
-                                                "NEWADDON removing callback 0x{:x} for "
-                                                "PyThreadState 0x{:x} from queue",
-                                                (long)(p->cb.get()), (long)userData);
+          CLog::Log(LOGDEBUG,
+                    "{}NEWADDON removing callback 0x{:x} for PyThreadState 0x{:x} from queue",
+                    _tg.getSpaces(), (long)(p->cb.get()), (long)userData);
 #endif
-                                      return true;
-                                    }),
-                     messages.end());
+          iter = messages.erase(iter);
+        }
+        else
+          ++iter;
+      }
+
       if (messages.empty())
         queue = g_callQueues.erase(queue);
       else
@@ -184,3 +160,4 @@ namespace XBMCAddon
     }
   }
 }
+

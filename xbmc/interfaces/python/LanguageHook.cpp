@@ -37,7 +37,6 @@ namespace XBMCAddon
     void PythonLanguageHook::MakePendingCalls()
     {
       XBMC_TRACE;
-      // the calling thread's own queue: the key its handlers were made with
       PythonCallbackHandler::makePendingCalls(PyThreadState_Get());
     }
 

@@ -1012,6 +1012,10 @@ void PAPlayer::OnQueueNextItemUnanswered()
   if (m_isFinished || m_streams.size() > 1)
     return;
 
+  // A playback that is closed, or still being opened, asks for its own next item
+  if (!m_isPlaying || m_jobCounter > 0)
+    return;
+
   // A track asks once, at its prepare point or at its end. One past its prepare point asks
   // again on the next pass; one that has run out meanwhile is asked for now.
   if (m_streams.empty())
