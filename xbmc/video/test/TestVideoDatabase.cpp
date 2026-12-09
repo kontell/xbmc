@@ -4076,3 +4076,30 @@ TEST_F(TestVideoDatabaseClean, CleaningAMovieFolderRemovesItsVersionElsewhereTha
 
   EXPECT_EQ(0, CountFile(idVersion));
 }
+
+TEST_F(TestVideoDatabase, NamesAreLookedUpThroughCaseInsensitiveIndices)
+{
+  for (const char* table : {"studio", "tag"})
+  {
+    EXPECT_EQ("NOCASE",
+              m_db.GetSingleValue(m_db.PrepareSQL(
+                  "SELECT coll FROM pragma_index_xinfo('ix_%s_nocase') WHERE name='name'", table)))
+        << table;
+  }
+}
+
+TEST_F(TestVideoDatabase, ANameMatchingCaseVariantsLinksTheFirstInBinaryOrder)
+{
+  ASSERT_TRUE(m_db.ExecuteQuery("INSERT INTO studio (name) VALUES ('acme'), ('ACME'), ('Acme')"));
+  const int first{m_db.GetSingleValueInt("SELECT studio_id FROM studio WHERE name='ACME'")};
+  ASSERT_GT(first, 0);
+
+  CVideoInfoTag tag{Tag("/videos/studio.mkv")};
+  tag.SetStudio({"acme"});
+  const int idMovie{m_db.SetDetailsForMovie(tag, KODI::ART::Artwork{})};
+  ASSERT_GT(idMovie, 0);
+
+  EXPECT_EQ(first, m_db.GetSingleValueInt(m_db.PrepareSQL(
+                       "SELECT studio_id FROM studio_link WHERE media_type='movie' AND media_id=%i",
+                       idMovie)));
+}
