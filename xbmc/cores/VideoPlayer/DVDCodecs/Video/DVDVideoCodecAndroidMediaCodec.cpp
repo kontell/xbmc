@@ -1777,7 +1777,19 @@ int CDVDVideoCodecAndroidMediaCodec::GetOutputPicture(void)
       m_videobuffer.videoBuffer->Release();
 
     m_videobuffer.videoBuffer = m_videoBufferPool->Get();
-    static_cast<CMediaCodecVideoBuffer*>(m_videobuffer.videoBuffer)->Set(index, m_textureId,  m_surfaceTexture, m_frameAvailable, m_jnivideoview);
+    auto* buffer = static_cast<CMediaCodecVideoBuffer*>(m_videobuffer.videoBuffer);
+    buffer->Set(index, m_textureId, m_surfaceTexture, m_frameAvailable, m_jnivideoview);
+
+    // MediaCodec can't skip only non-reference frames, so a picture the player asks us to drop
+    // to catch up is dropped here. Its buffer goes back to the codec now instead of after it
+    // has been on screen, which lets a codec short of buffers decode ahead again.
+    if (m_codecControlFlags & DVD_CODEC_CTRL_DROP_ANY)
+    {
+      buffer->ReleaseOutputBuffer(false, 0);
+      m_videobuffer.iFlags |= DVP_FLAG_DROPPED;
+    }
+    else
+      m_videobuffer.iFlags &= ~DVP_FLAG_DROPPED;
 
     rtn = 1;
   }
