@@ -306,6 +306,8 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   public void finish()
   {
     beginShutdown();
+    // Not from onDestroy(): it blocks the main thread, which has to run the service.
+    ShutdownService.start(this);
     super.finish();
   }
 
