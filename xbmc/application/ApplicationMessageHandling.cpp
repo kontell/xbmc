@@ -67,6 +67,7 @@
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
 
+#include <algorithm>
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -688,11 +689,22 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
       CURL url(file.GetDynPath());
       if (url.IsProtocol("plugin"))
       {
+        // The player asks for its next item ahead of time (PAPlayer: five seconds before the
+        // playing track ends, and a crossfade's length more). While that track plays on, the
+        // wait for the plugin costs the listener nothing, so the GUI runs on as it is for as
+        // long as the track has left; the busy dialog comes only once the track has run out
+        // with the plugin still being asked, which is when the gap between the two is heard.
+        const int crossfadeMs = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+                                    CSettings::SETTING_MUSICPLAYER_CROSSFADE) *
+                                1000;
+        const int64_t timeLeftMs = appPlayer->GetTotalTime() - appPlayer->GetTime() - crossfadeMs;
+        const std::chrono::milliseconds quietTime{std::max<int64_t>(timeLeftMs, 0)};
+
         const PLAYLIST::Id playlistId = playlistPlayer.GetCurrentPlaylist();
         const int current = playlistPlayer.GetCurrentItemIdx();
         const CFileItemPtr nextEntry = playlist[iNext];
 
-        XFILE::CPluginDirectory::GetPluginResult(url.Get(), file, false);
+        XFILE::CPluginDirectory::GetPluginResult(url.Get(), file, false, quietTime);
 
         // The render loop ran while the plugin answered. If playback moved on to another item
         // meanwhile (a track skip, a new selection), or the playlist was edited at this place
