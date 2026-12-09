@@ -60,6 +60,11 @@ public:
   std::string GetPlayerInfo() override;
   int GetAudioChannels() override;
 
+  double GetRateChangeDelay() override
+  {
+    return m_rateFollowsSpeed ? m_audioSink.GetRateChangeDelay() : 0.0;
+  }
+
   double GetCurrentPts() override
   {
     std::unique_lock lock(m_info_section);
@@ -85,6 +90,11 @@ protected:
   void SetSyncType(bool passthrough);
   //! A realtime stream's audio is decoded, to be resampled, unless the stream allows passthrough
   bool MustDecodeRealtime();
+  //! Whether a bitstream may be output as it is: not with the display clock, not for a
+  //! realtime stream that must be decoded, and not while a tempo is asked for.
+  bool AllowPassthrough();
+  //! Ask the stream for the playing rate when a tempo is in force and the audio is the clock.
+  void UpdateResampleRatio();
 
   CDVDMessageQueue m_messageQueue;
   CDVDMessageQueue& m_messageParent;
@@ -101,12 +111,15 @@ protected:
   BitstreamStats m_audioStats;
 
   int m_speed;
+  bool m_passthroughOffForTempo = false; // a tempo has the bitstream decoded
   bool m_stalled;
   bool m_paused;
   IDVDStreamPlayer::ESyncState m_syncState;
   XbmcThreads::EndTime<> m_syncTimer;
 
   int m_synctype;
+  //! Whether a speed reaches the stream as a resample ratio (not with the display clock)
+  std::atomic<bool> m_rateFollowsSpeed{false};
   int m_prevsynctype;
 
   bool m_holdPending{false};
