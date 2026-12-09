@@ -131,6 +131,18 @@ public class SyncChannelJobService extends JobService
       freshsubscriptions.add(sub);
     }
 
+    private void syncWatchNext(XBMCJsonRPC json)
+    {
+      Boolean isEnabled = json.isWatchNextEnabled();
+      if (isEnabled == null)
+        return;
+
+      List<Media> medias = isEnabled ? json.getWatchNext() : new ArrayList<Media>();
+      List<Media> recordings = isEnabled ? json.getRecordingsToResume() : new ArrayList<Media>();
+      if (medias != null)
+        TvUtil.syncWatchNext(mContext, medias, recordings);
+    }
+
     protected Boolean doInBackground()
     {
       XBMCJsonRPC json = new XBMCJsonRPC(mContext);
@@ -254,6 +266,8 @@ public class SyncChannelJobService extends JobService
         boolean isSuggestions = channel.getUri().isEmpty();
         TvUtil.scheduleTimedSyncingProgramsForChannel(mContext, channel.getChannelId(), !isSuggestions);
       }
+
+      syncWatchNext(json);
 
       return true;
     }

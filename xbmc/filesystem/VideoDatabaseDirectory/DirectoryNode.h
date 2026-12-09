@@ -51,6 +51,8 @@ namespace XFILE
       MOVIE_ASSETS,
       MOVIE_ASSETS_VERSIONS,
       MOVIE_ASSETS_EXTRAS,
+      NEXT_EPISODES,
+      WATCH_NEXT,
     };
 
     typedef struct {
