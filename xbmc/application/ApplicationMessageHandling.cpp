@@ -671,12 +671,14 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
     {
       // Check to see if our playlist player has a new item for us,
       // and if so, we check whether our current player wants the file
-      int iNext = CServiceBroker::GetPlaylistPlayer().GetNextItemIdx();
-      const PLAYLIST::CPlayList& playlist = CServiceBroker::GetPlaylistPlayer().GetPlaylist(
-          CServiceBroker::GetPlaylistPlayer().GetCurrentPlaylist());
+      auto& playlistPlayer = CServiceBroker::GetPlaylistPlayer();
+      const auto appPlayer = m_app.GetComponent<CApplicationPlayer>();
+      int iNext = playlistPlayer.GetNextItemIdx();
+      const PLAYLIST::CPlayList& playlist =
+          playlistPlayer.GetPlaylist(playlistPlayer.GetCurrentPlaylist());
       if (iNext < 0 || iNext >= playlist.size())
       {
-        m_app.GetComponent<CApplicationPlayer>()->OnNothingToQueueNotify();
+        appPlayer->OnNothingToQueueNotify();
         return true; // nothing to do
       }
 
@@ -685,12 +687,31 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
       // handle plugin://
       CURL url(file.GetDynPath());
       if (url.IsProtocol("plugin"))
+      {
+        const PLAYLIST::Id playlistId = playlistPlayer.GetCurrentPlaylist();
+        const int current = playlistPlayer.GetCurrentItemIdx();
+        const CFileItemPtr nextEntry = playlist[iNext];
+
         XFILE::CPluginDirectory::GetPluginResult(url.Get(), file, false);
+
+        // The render loop ran while the plugin answered. If playback moved on to another item
+        // meanwhile (a track skip, a new selection), or the playlist was edited at this place
+        // (an item removed, inserted or moved), the item asked for is no longer the next one:
+        // queued now, it would play behind the new one, which asks for a next of its own, or
+        // in place of the item now listed there, whose details the start would then take.
+        // The player asks once per track, so it is told, and asks again for what is next now.
+        if (playlistPlayer.GetCurrentPlaylist() != playlistId ||
+            playlistPlayer.GetCurrentItemIdx() != current || iNext >= playlist.size() ||
+            playlist[iNext] != nextEntry)
+        {
+          appPlayer->OnQueueNextItemUnanswered();
+          return true;
+        }
+      }
 
       // Don't queue if next media type is different from current one
       bool bNothingToQueue = false;
 
-      const auto appPlayer = m_app.GetComponent<CApplicationPlayer>();
       if (!VIDEO::IsVideo(file) && appPlayer->IsPlayingVideo())
         bNothingToQueue = true;
       else if ((!MUSIC::IsAudio(file) || VIDEO::IsVideo(file)) && appPlayer->IsPlayingAudio())
@@ -718,7 +739,7 @@ bool CApplicationMessageHandling::OnMessage(const CGUIMessage& message)
       {
         /* Player didn't accept next file: *ALWAYS* advance playlist in this case so the player can
             queue the next (if it wants to) and it doesn't keep looping on this song */
-        CServiceBroker::GetPlaylistPlayer().SetCurrentItemIdx(iNext);
+        playlistPlayer.SetCurrentItemIdx(iNext);
       }
 
       return true;
