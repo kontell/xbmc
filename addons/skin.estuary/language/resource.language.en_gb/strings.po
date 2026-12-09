@@ -1020,3 +1020,9 @@ msgstr ""
 msgctxt "#31616"
 msgid "Waiting for audio"
 msgstr ""
+
+#: /xml/MusicOSD.xml
+#. Label of the music OSD button that opens the list of chapters
+msgctxt "#31617"
+msgid "Chapters"
+msgstr ""
