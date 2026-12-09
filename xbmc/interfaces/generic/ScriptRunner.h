@@ -13,6 +13,7 @@
 #include "threads/Event.h"
 
 #include <atomic>
+#include <chrono>
 #include <string>
 
 class CScriptRunner
@@ -50,7 +51,17 @@ protected:
 
   ADDON::AddonPtr GetAddon() const;
 
-  bool RunScript(const ADDON::AddonPtr& addon, const CURL& url, int handle, bool resume);
+  /*!
+   * \brief Run the add-on script for the given URL and wait for its result.
+   *
+   * \param quietTime On the GUI thread, how long the wait runs before the busy dialog is
+   *        shown, see CGUIDialogBusy::WaitOnEvent.
+   */
+  bool RunScript(const ADDON::AddonPtr& addon,
+                 const CURL& url,
+                 int handle,
+                 bool resume,
+                 std::chrono::milliseconds quietTime = {});
 
   void SetDone();
 
@@ -58,9 +69,16 @@ protected:
   static int ExecuteScript(const ADDON::AddonPtr& addon, CURL url, int handle, bool resume);
 
 private:
-  bool RunScriptInternal(
-      const ADDON::AddonPtr& addon, const CURL& url, int handle, bool resume, bool wait = true);
-  bool WaitOnScriptResult(int scriptId, const std::string& path, const std::string& name);
+  bool RunScriptInternal(const ADDON::AddonPtr& addon,
+                         const CURL& url,
+                         int handle,
+                         bool resume,
+                         bool wait = true,
+                         std::chrono::milliseconds quietTime = {});
+  bool WaitOnScriptResult(int scriptId,
+                          const std::string& path,
+                          const std::string& name,
+                          std::chrono::milliseconds quietTime);
 
   ADDON::AddonPtr m_addon;
 
