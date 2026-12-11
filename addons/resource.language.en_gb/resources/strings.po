@@ -2949,7 +2949,14 @@ msgctxt "#614"
 msgid "Virtual folder"
 msgstr ""
 
-#empty strings from id 615 to 619
+#. Label of the library node listing the movies to resume and the next episode of each TV show being watched
+#: xbmc/filesystem/VideoDatabaseDirectory/DirectoryNodeOverview.cpp
+#: system/library/video/watchnext.xml
+msgctxt "#615"
+msgid "Watch next"
+msgstr ""
+
+#empty strings from id 616 to 619
 
 #: system/settings/settings.xml
 msgctxt "#620"
@@ -2990,7 +2997,12 @@ msgctxt "#627"
 msgid "Stretch to fill"
 msgstr ""
 
-#empty string with id 628
+#. Label of the library node listing the next episode of each TV show being watched
+#: xbmc/filesystem/VideoDatabaseDirectory/DirectoryNodeOverview.cpp
+#: system/library/video/tvshows/nextepisodes.xml
+msgctxt "#628"
+msgid "Next episodes"
+msgstr ""
 
 msgctxt "#629"
 msgid "View mode"
