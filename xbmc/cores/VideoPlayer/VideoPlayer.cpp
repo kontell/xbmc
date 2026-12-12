@@ -4561,12 +4561,19 @@ void CVideoPlayer::SetSpeed(float speed)
   }
 }
 
+int CVideoPlayer::TempoToSpeed(float tempo)
+{
+  // rounded: a float is not the decimal it stands for
+  return static_cast<int>(std::lround(tempo * DVD_PLAYSPEED_NORMAL));
+}
+
 void CVideoPlayer::SetTempo(float tempo)
 {
-  tempo = floor(tempo * 100.0f + 0.5f) / 100.0f;
+  // three decimals, and the tempo read back is the one the player will take
+  const int speed = TempoToSpeed(tempo);
+  tempo = static_cast<float>(speed) / DVD_PLAYSPEED_NORMAL;
   if (m_processInfo->IsTempoAllowed(tempo))
   {
-    int speed = tempo * DVD_PLAYSPEED_NORMAL;
     CDVDMsgPlayerSetSpeed::SpeedParams params = { speed, true };
     m_messenger.Put(std::make_shared<CDVDMsgPlayerSetSpeed>(params));
 
