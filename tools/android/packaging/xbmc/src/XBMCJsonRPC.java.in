@@ -1,9 +1,16 @@
 package @APP_PACKAGE@;
 
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.HashSet;
+import java.util.UUID;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -21,6 +28,9 @@ import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Matrix;
+import android.graphics.Paint;
 import android.net.Uri;
 import android.provider.BaseColumns;
 import android.util.Log;
@@ -59,6 +69,10 @@ public class XBMCJsonRPC
   public final static String REQ_ID_SHOWS_ACTOR = "6";
 
   private final static int MAX_ITEMS = 20;
+
+  private final static int IMAGE_WIDTH = 640;
+  private final static int IMAGE_HEIGHT = 360;
+  private final static int LOGO_MARGIN = 50;
 
   private static String TAG = "@APP_NAME@";
 
@@ -122,10 +136,30 @@ public class XBMCJsonRPC
   private String RETRIEVE_FILE_ITEMS =
           "{ \"jsonrpc\": \"2.0\", \"method\": \"Files.GetDirectory\", \"params\": { \"directory\" : %s }, \"id\": \"%s\" }";
 
+  private String RETRIEVE_TVCHANNELS =
+          "{ \"jsonrpc\": \"2.0\", \"method\": \"PVR.GetChannels\", \"params\": { \"channelgroupid\" : \"alltv\", \"properties\" : [\"icon\", \"lastplayed\", \"locked\"], \"sort\": { \"method\": \"lastplayed\", \"order\": \"descending\" }, \"limits\": { \"end\": 100 } }, \"id\": \"1\" }";
+
+  private String RETRIEVE_TVCHANNEL_LOCKS =
+          "{ \"jsonrpc\": \"2.0\", \"method\": \"PVR.GetChannels\", \"params\": { \"channelgroupid\" : \"alltv\", \"properties\" : [\"locked\", \"clientid\", \"uniqueid\"] }, \"id\": \"1\" }";
+
+  private String RETRIEVE_RECORDINGS =
+          "{ \"jsonrpc\": \"2.0\", \"method\": \"PVR.GetRecordings\", \"params\": { \"properties\" : [\"playcount\", \"radio\", \"isdeleted\", \"clientid\", \"channeluid\"], \"sort\": { \"method\": \"date\", \"order\": \"descending\" } }, \"id\": \"1\" }";
+
+  private String RETRIEVE_RECORDING_DETAILS =
+          "{ \"jsonrpc\": \"2.0\", \"method\": \"PVR.GetRecordingDetails\", \"params\": { \"recordingid\": %s, \"properties\" : [\"title\", \"showtitle\", \"season\", \"episode\", \"plot\", \"art\", \"runtime\", \"starttime\", \"file\"] }, \"id\": \"1\" }";
+
+  private String GET_PVR_CLIENTS =
+          "{ \"jsonrpc\": \"2.0\", \"method\": \"Addons.GetAddons\", \"params\": { \"type\" : \"kodi.pvrclient\", \"enabled\" : true }, \"id\": \"1\" }";
+
+  private String GET_PARENTAL_CONTROL =
+          "{ \"jsonrpc\": \"2.0\", \"method\": \"Settings.GetSettingValue\", \"params\": { \"setting\" : \"pvrparental.enabled\" }, \"id\": \"1\" }";
+
   private NotificationManager mNotificationManager;
+  private final Context mContext;
 
   public XBMCJsonRPC(Context context)
   {
+    mContext = context;
     XBMCProperties.initialize(context);
     String jsonPort = XBMCProperties.getStringProperty("xbmc.jsonPort", "8080");
     m_xbmc_web_url = "http://localhost:" + jsonPort;
@@ -1163,6 +1197,80 @@ public class XBMCJsonRPC
     return med;
   }
 
+  private Media createTVChannelFromJson(JsonObject details)
+  {
+    Media med = new Media();
+
+    try
+    {
+      med.setId(details.get("channelid").getAsInt());
+      med.setTitle(details.get("label").getAsString());
+
+      String icon = details.get("icon").getAsString();
+      if (!icon.isEmpty())
+      {
+        med.setCardImageUrl(getPVRImageUrl(icon, true));
+        med.setCardImageAspectRatio("16:9");
+      }
+
+      med.setXbmcUrl("pvr://channels/tv/?channelid=" + details.get("channelid").getAsInt());
+      med.setCategory(Media.MEDIA_TYPE_TVCHANNEL);
+    }
+    catch (Exception e)
+    {
+      return null;
+    }
+
+    return med;
+  }
+
+  private TVEpisode createRecordingFromJson(JsonObject details)
+  {
+    TVEpisode med = new TVEpisode();
+
+    try
+    {
+      med.setId(details.get("recordingid").getAsInt());
+      // The title of a recording is that of the show, its showtitle that of the episode
+      med.setTitle(details.get("showtitle").getAsString());
+      med.setShowTitle(details.get("title").getAsString());
+      med.setDescription(details.get("plot").getAsString());
+
+      // thumb, falling back to the icon (which can be that of the channel) and fanart
+      String image = extractKeyFromArtMap(details, "thumb");
+      if (image == null)
+        image = extractKeyFromArtMap(details, "icon");
+      if (image == null || image.startsWith("image://Default"))
+        image = extractKeyFromArtMap(details, "fanart");
+      if (image != null)
+      {
+        med.setCardImageUrl(getPVRImageUrl(image, image.startsWith("image://pvrchannel")));
+        med.setCardImageAspectRatio("16:9");
+      }
+
+      med.setXbmcUrl(details.get("file").getAsString());
+      med.setCategory(Media.MEDIA_TYPE_RECORDING);
+
+      med.setSeason(details.get("season").getAsInt());
+      med.setEpisode(details.get("episode").getAsInt());
+      med.setDuration(details.get("runtime").getAsInt() * 1000);
+      String startTime = details.get("starttime").getAsString();
+      if (!startTime.isEmpty())
+        med.setFirstaired(
+                LocalDateTime.parse(startTime.replace(' ', 'T'))
+                        .atZone(ZoneOffset.UTC)
+                        .withZoneSameInstant(ZoneId.systemDefault())
+                        .toLocalDate()
+                        .toString());
+    }
+    catch (Exception e)
+    {
+      return null;
+    }
+
+    return med;
+  }
+
   /**
    * @return the suggestions, null if Kodi doesn't answer or its answer can't be read
    */
@@ -1319,6 +1427,144 @@ public class XBMCJsonRPC
     return medias;
   }
 
+  /**
+   * @return the media at the given URL, null if they can't be read now
+   */
+  public List<Media> getMedias(String url)
+  {
+    try
+    {
+      if (url.startsWith("pvr://channels/"))
+        return getRecentTVChannels();
+      if (url.startsWith("pvr://recordings/"))
+        return getRecentRecordings();
+    }
+    catch (Exception e)
+    {
+      e.printStackTrace();
+      return null;
+    }
+
+    return getMedias(getFiles(url));
+  }
+
+  /**
+   * Whether PVR, when not available, can still become so.
+   */
+  private boolean hasPVRClients()
+  {
+    JsonObject rep = request_object(GET_PVR_CLIENTS);
+    return rep == null || !rep.has("result")
+            || rep.getAsJsonObject("result").getAsJsonObject("limits").get("total").getAsInt() > 0;
+  }
+
+  /**
+   * @return whether parental control is on, null if that can't be read
+   */
+  private Boolean isParentalControlEnabled()
+  {
+    JsonObject rep = request_object(GET_PARENTAL_CONTROL);
+    if (rep == null || !rep.has("result"))
+      return null;
+
+    return rep.getAsJsonObject("result").get("value").getAsBoolean();
+  }
+
+  private List<Media> getRecentTVChannels()
+  {
+    JsonObject rep = request_object(RETRIEVE_TVCHANNELS);
+    if (rep == null || !rep.has("result"))
+      return hasPVRClients() ? null : new ArrayList<Media>();
+
+    List<Media> medias = new ArrayList<Media>();
+    JsonArray channels = rep.getAsJsonObject("result").getAsJsonArray("channels");
+    if (channels == null)
+      return medias;
+
+    final Boolean hideLocked = isParentalControlEnabled();
+    if (hideLocked == null)
+      return null;
+
+    for (int i = 0; i < channels.size() && medias.size() < MAX_ITEMS; ++i)
+    {
+      JsonObject details = channels.get(i).getAsJsonObject();
+      // The date of time 0 is that of a channel that has not been played
+      String lastPlayed = details.get("lastplayed").getAsString();
+      if (lastPlayed.isEmpty() || lastPlayed.equals("1970-01-01")
+              || (hideLocked && details.get("locked").getAsBoolean()))
+        continue;
+
+      Media med = createTVChannelFromJson(details);
+      if (med != null)
+        medias.add(med);
+    }
+
+    return medias;
+  }
+
+  /**
+   * @return the TV channels that are not locked, null if they can't be read
+   */
+  private HashSet<String> getUnlockedTVChannels()
+  {
+    JsonObject rep = request_object(RETRIEVE_TVCHANNEL_LOCKS);
+    if (rep == null || !rep.has("result"))
+      return null;
+
+    HashSet<String> unlocked = new HashSet<String>();
+    JsonArray channels = rep.getAsJsonObject("result").getAsJsonArray("channels");
+    for (int i = 0; channels != null && i < channels.size(); ++i)
+    {
+      JsonObject details = channels.get(i).getAsJsonObject();
+      if (!details.get("locked").getAsBoolean())
+        unlocked.add(details.get("clientid").getAsString() + "_" + details.get("uniqueid").getAsString());
+    }
+
+    return unlocked;
+  }
+
+  private List<Media> getRecentRecordings()
+  {
+    JsonObject rep = request_object(RETRIEVE_RECORDINGS);
+    if (rep == null || !rep.has("result"))
+      return hasPVRClients() ? null : new ArrayList<Media>();
+
+    final Boolean hideLocked = isParentalControlEnabled();
+    if (hideLocked == null)
+      return null;
+
+    HashSet<String> unlocked = null;
+    if (hideLocked)
+    {
+      unlocked = getUnlockedTVChannels();
+      if (unlocked == null)
+        return null;
+    }
+
+    List<Media> medias = new ArrayList<Media>();
+    JsonArray recordings = rep.getAsJsonObject("result").getAsJsonArray("recordings");
+    for (int i = 0; recordings != null && i < recordings.size() && medias.size() < MAX_ITEMS; ++i)
+    {
+      JsonObject recording = recordings.get(i).getAsJsonObject();
+      String channel = recording.get("clientid").getAsString() + "_" + recording.get("channeluid").getAsString();
+      if (recording.get("radio").getAsBoolean() || recording.get("isdeleted").getAsBoolean()
+              || recording.get("playcount").getAsInt() > 0
+              || (unlocked != null && !unlocked.contains(channel)))
+        continue;
+
+      rep = request_object(
+              String.format(RETRIEVE_RECORDING_DETAILS, recording.get("recordingid").getAsInt()));
+      if (rep == null || !rep.has("result"))
+        return null;
+
+      Media med = createRecordingFromJson(rep.getAsJsonObject("result").getAsJsonObject("recordingdetails"));
+      if (med != null)
+        medias.add(med);
+    }
+
+    return medias;
+  }
+
   private String getDetailsRequest(String mediaType)
   {
     if (mediaType == null)
@@ -1430,6 +1676,57 @@ public class XBMCJsonRPC
       return null;
 
     return String.valueOf(rating / 2.0);
+  }
+
+  /**
+   * Stores a PVR image for the launcher: its own URL can hold the credentials of a backend, and the
+   * launcher would crop a logo to the shape of the card.
+   */
+  private String getPVRImageUrl(String sUrl, boolean isLogo)
+  {
+    String name = UUID.nameUUIDFromBytes(sUrl.getBytes()).toString();
+    java.io.File file = XBMCFileContentProvider.getImageFile(mContext, name);
+    if (!file.exists() && !savePVRImage(sUrl, isLogo, file))
+      return null;
+
+    return XBMCFileContentProvider.buildImageUri(name).toString();
+  }
+
+  private boolean savePVRImage(String sUrl, boolean isLogo, java.io.File file)
+  {
+    Bitmap source = getBitmap(mContext, sUrl);
+    if (source == null)
+      return false;
+
+    float scale;
+    if (isLogo)
+      scale = Math.min((float) (IMAGE_WIDTH - 2 * LOGO_MARGIN) / source.getWidth(),
+                       (float) (IMAGE_HEIGHT - 2 * LOGO_MARGIN) / source.getHeight());
+    else
+      scale = Math.max((float) IMAGE_WIDTH / source.getWidth(),
+                       (float) IMAGE_HEIGHT / source.getHeight());
+    Matrix matrix = new Matrix();
+    matrix.setScale(scale, scale);
+    matrix.postTranslate((IMAGE_WIDTH - scale * source.getWidth()) / 2,
+                         (IMAGE_HEIGHT - scale * source.getHeight()) / 2);
+    Bitmap image = Bitmap.createBitmap(IMAGE_WIDTH, IMAGE_HEIGHT, Bitmap.Config.ARGB_8888);
+    new Canvas(image).drawBitmap(source, matrix, new Paint(Paint.FILTER_BITMAP_FLAG));
+
+    file.getParentFile().mkdirs();
+    try
+    {
+      java.io.File temp = java.io.File.createTempFile("image", null, file.getParentFile());
+      try (OutputStream out = new FileOutputStream(temp))
+      {
+        image.compress(isLogo ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG, 90, out);
+      }
+      return temp.renameTo(file);
+    }
+    catch (IOException e)
+    {
+      Log.e(TAG, "XBMCJsonRPC: Failed to save an image", e);
+      return false;
+    }
   }
 
   private String getImageUrl(String sUrl)
