@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<node order="25" type="folder">
+	<label>628</label>
+	<icon>DefaultInProgressShows.png</icon>
+	<path>videodb://nextepisodes/</path>
+</node>

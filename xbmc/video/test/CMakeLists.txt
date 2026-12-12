@@ -10,6 +10,7 @@ set(SOURCES TestBookmark.cpp
             TestVideoDatabaseDeclaredAspect.cpp
             TestVideoDatabaseGetResult.cpp
             TestVideoDatabaseMigration.cpp
+            TestVideoDatabaseNextEpisodes.cpp
             TestVideoDbPaths.cpp
             TestVideoDbUrl.cpp
             TestVideoFileItemClassify.cpp
