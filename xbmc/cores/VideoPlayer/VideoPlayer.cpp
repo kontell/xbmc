@@ -3795,7 +3795,8 @@ void CVideoPlayer::HandleMessages()
       {
         // a tempo plays at normal speed, so it ends any trickplay
         m_processInfo->SetSpeed(1.0f);
-        m_processInfo->SetTempo(static_cast<float>(speed) / DVD_PLAYSPEED_NORMAL);
+        // a tempo asked for since, by a later message or while paused, stands
+        m_processInfo->SetTempoIfNew(static_cast<float>(speed) / DVD_PLAYSPEED_NORMAL);
       }
       else
         m_processInfo->SetSpeed(static_cast<float>(speed) / DVD_PLAYSPEED_NORMAL);
@@ -4582,10 +4583,18 @@ void CVideoPlayer::SetTempo(float tempo)
   tempo = static_cast<float>(speed) / DVD_PLAYSPEED_NORMAL;
   if (m_processInfo->IsTempoAllowed(tempo))
   {
+    // a tempo message would resume play: paused, the tempo waits for the resume to ask for it
+    if (m_processInfo->GetNewSpeed() == DVD_PLAYSPEED_PAUSE)
+    {
+      m_processInfo->SetTempo(tempo);
+      return;
+    }
+
+    // before the message, which is only taken as the tempo while it is the one asked for
+    m_processInfo->SetNewTempo(tempo);
+
     CDVDMsgPlayerSetSpeed::SpeedParams params = { speed, true };
     m_messenger.Put(std::make_shared<CDVDMsgPlayerSetSpeed>(params));
-
-    m_processInfo->SetNewTempo(tempo);
   }
 }
 
