@@ -172,6 +172,7 @@ void CEngineStats::AddStream(unsigned int streamid)
   StreamStats stream;
   stream.m_streamId = streamid;
   stream.m_bufferedTime = 0;
+  stream.m_rateTime = 0;
   stream.m_resampleRatio = 1.0;
   stream.m_syncError = 0;
   stream.m_syncState = CAESyncInfo::AESyncState::SYNC_OFF;
@@ -204,10 +205,12 @@ void CEngineStats::UpdateStream(CActiveAEStream *stream)
       {
         str.m_resampleRatio = stream->m_processingBuffers->GetRR();
         delay += stream->m_processingBuffers->GetDelay();
+        str.m_rateTime = static_cast<double>(stream->m_processingBuffers->GetRateDelay());
       }
       else
       {
         str.m_resampleRatio = 1.0;
+        str.m_rateTime = 0;
       }
 
       std::unique_lock lock(stream->m_statsLock);
@@ -269,6 +272,7 @@ void CEngineStats::GetSyncInfo(CAESyncInfo& info, CActiveAEStream *stream)
     if (str.m_streamId == stream->m_id)
     {
       std::unique_lock lock(stream->m_statsLock);
+      info.rateDelay = status.GetDelay() + str.m_rateTime;
       float buffertime = static_cast<float>(str.m_bufferedTime) + stream->m_bufferedTime;
       status.delay += static_cast<double>(buffertime) * str.m_resampleRatio;
       info.delay = status.GetDelay();

@@ -496,6 +496,7 @@ bool CActiveAEBufferPoolAtempo::Create(unsigned int totaltime)
 void CActiveAEBufferPoolAtempo::ChangeFilter()
 {
   m_pTempoFilter->SetTempo(m_tempo);
+  m_filterTempo = m_tempo;
   m_changeFilter = false;
 }
 
@@ -686,7 +687,7 @@ void CActiveAEBufferPoolAtempo::Flush()
 float CActiveAEBufferPoolAtempo::GetDelay()
 {
   // in the time of the input
-  float delay = GetRateDelay() * m_tempo;
+  float delay = GetRateDelay() * m_filterTempo;
 
   for (auto &buf : m_inputSamples)
   {
@@ -713,7 +714,7 @@ float CActiveAEBufferPoolAtempo::GetRateDelay()
   if (m_pTempoFilter->IsActive())
   {
     int samples = m_pTempoFilter->GetBufferedSamples();
-    delay += (float)samples / m_format.m_sampleRate / m_tempo;
+    delay += (float)samples / m_format.m_sampleRate / m_filterTempo;
   }
 
   return delay;
@@ -727,8 +728,13 @@ void CActiveAEBufferPoolAtempo::SetTempo(float tempo)
     tempo = 0.5;
 
   // Drain and re-create the filter only when the tempo can't be changed in place
-  if (tempo != m_tempo && (m_changeFilter || !m_pTempoFilter->ChangeTempo(tempo)))
-    m_changeFilter = true;
+  if (tempo != m_tempo)
+  {
+    if (m_changeFilter || !m_pTempoFilter->ChangeTempo(tempo))
+      m_changeFilter = true;
+    else
+      m_filterTempo = tempo;
+  }
 
   m_tempo = tempo;
 }

@@ -9,6 +9,7 @@
 #include "cores/AudioEngine/Engines/ActiveAE/ActiveAEBuffer.h"
 #include "cores/AudioEngine/Engines/ActiveAE/ActiveAEStream.h"
 
+#include <cstring>
 #include <deque>
 
 #include <gtest/gtest.h>
@@ -53,6 +54,8 @@ TEST(TestActiveAEStreamBuffers, AtempoDelayIsInTheTimeOfItsInput)
     CActiveAEBufferPoolAtempo atempo(Format());
     ASSERT_TRUE(atempo.Create(400));
     atempo.SetTempo(tempo);
+    // the filter takes the tempo
+    atempo.ProcessBuffers();
 
     Queue(source, atempo.m_inputSamples, 2);
     Queue(source, atempo.m_outputSamples, 3);
@@ -65,6 +68,38 @@ TEST(TestActiveAEStreamBuffers, AtempoDelayIsInTheTimeOfItsInput)
 
     atempo.Flush();
   }
+}
+
+TEST(TestActiveAEStreamBuffers, AtempoCountsWhatItHoldsAtTheTempoItPlaysItAt)
+{
+  CActiveAEBufferPool source(Format());
+  ASSERT_TRUE(source.Create(400));
+  CActiveAEBufferPoolAtempo atempo(Format());
+  ASSERT_TRUE(atempo.Create(400));
+  atempo.SetTempo(1.5f);
+  atempo.ProcessBuffers();
+
+  std::deque<CSampleBuffer*> input;
+  Queue(source, input, 8);
+  for (CSampleBuffer* buffer : input)
+  {
+    for (int plane = 0; plane < buffer->pkt->planes; ++plane)
+      std::memset(buffer->pkt->data[plane], 0, buffer->pkt->linesize);
+    atempo.m_inputSamples.push_back(buffer);
+  }
+  while (!atempo.m_inputSamples.empty())
+    atempo.ProcessBuffers();
+
+  const float delay = atempo.GetDelay();
+  const float rateDelay = atempo.GetRateDelay();
+  ASSERT_GT(rateDelay, 0.0f);
+
+  // normal speed is a tempo the filter can't take in place: what it holds plays out at 1.5 first
+  atempo.SetTempo(1.0f);
+  EXPECT_NEAR(atempo.GetDelay(), delay, 1e-5);
+  EXPECT_NEAR(atempo.GetRateDelay(), rateDelay, 1e-5);
+
+  atempo.Flush();
 }
 
 TEST(TestActiveAEStreamBuffers, DelayIsInTheStreamsTime)
