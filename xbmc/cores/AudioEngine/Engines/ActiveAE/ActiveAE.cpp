@@ -488,6 +488,14 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           {
             par->stream->m_resampleMode = par->parameter.int_par;
             par->stream->m_resampleIntegral = 0.0;
+            // resampling to the clock needs a resampler, which a stream that started out
+            // without the mode may not have
+            if (par->parameter.int_par && !par->stream->m_forceResampler)
+            {
+              par->stream->m_forceResampler = true;
+              if (par->stream->m_processingBuffers)
+                par->stream->m_processingBuffers->ForceResampler(true);
+            }
           }
           ConfigureLowLatency();
           return;
