@@ -1656,6 +1656,9 @@ void CVideoPlayer::Process()
     if (IsPresentationSuspended(SuspendReason::DISPLAY_LOST))
     {
       emptySince.reset();
+      // Published from here: this guard skips the UpdatePlayState below it, and the play time
+      // has to stop with the clock
+      UpdatePlayState(200);
       CThread::Sleep(50ms);
       continue;
     }
@@ -6342,7 +6345,10 @@ void CVideoPlayer::UpdatePlayState(double timeout)
     state.canpause = true;
   }
 
-  m_processInfo->SetPlayTimes(state.startTime, state.time, state.timeMin, state.timeMax);
+  // the clock is stopped while the player buffers, at the speed in force, and while the
+  // presentation is suspended
+  m_processInfo->SetPlayTimes(state.startTime, state.time, state.timeMin, state.timeMax,
+                              m_streamPlayerSpeed != DVD_PLAYSPEED_PAUSE && !m_clock.IsPaused());
 
   std::unique_lock lock(m_StateSection);
   m_State = state;
