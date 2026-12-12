@@ -780,13 +780,13 @@ float CProcessInfo::MaxTempoPlatform()
 
 bool CProcessInfo::IsTempoAllowed(float tempo)
 {
-  if ((tempo > MinTempoPlatform() ||
-       tempo > CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_minTempo - 0.05f) &&
-      (tempo < MaxTempoPlatform() ||
-       tempo < CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_maxTempo + 0.05f))
-    return true;
+  // room for the float a 0.1 step lands on and no more: the audio can't follow a clock set
+  // outside the range
+  constexpr float rounding = 0.0005f;
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
 
-  return false;
+  return (tempo > MinTempoPlatform() || tempo >= settings->m_minTempo - rounding) &&
+         (tempo < MaxTempoPlatform() || tempo <= settings->m_maxTempo + rounding);
 }
 
 unsigned int CProcessInfo::GetMaxPassthroughOffSyncDuration() const

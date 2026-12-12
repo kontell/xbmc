@@ -23,13 +23,19 @@ protected:
     m_advancedSettings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
     ASSERT_TRUE(m_advancedSettings != nullptr);
     m_minTempo = m_advancedSettings->m_minTempo;
+    m_maxTempo = m_advancedSettings->m_maxTempo;
   }
 
-  void TearDown() override { m_advancedSettings->m_minTempo = m_minTempo; }
+  void TearDown() override
+  {
+    m_advancedSettings->m_minTempo = m_minTempo;
+    m_advancedSettings->m_maxTempo = m_maxTempo;
+  }
 
   std::shared_ptr<CAdvancedSettings> m_advancedSettings;
   std::unique_ptr<CProcessInfo> m_processInfo{CProcessInfo::CreateInstance()};
   float m_minTempo{};
+  float m_maxTempo{};
 };
 
 TEST_F(TestProcessInfo, DefaultTempoRangeIsUnchanged)
@@ -48,4 +54,16 @@ TEST_F(TestProcessInfo, MinTempoIsInclusive)
   EXPECT_TRUE(m_processInfo->IsTempoAllowed(0.6f));
   EXPECT_FALSE(m_processInfo->IsTempoAllowed(0.4f));
   EXPECT_FALSE(m_processInfo->IsTempoAllowed(1.7f));
+}
+
+TEST_F(TestProcessInfo, ATempoPastTheSettingsIsRefused)
+{
+  m_advancedSettings->m_minTempo = 0.5f;
+  m_advancedSettings->m_maxTempo = 2.0f;
+
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(0.46f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(0.499f));
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(2.0f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(2.001f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(2.04f));
 }
