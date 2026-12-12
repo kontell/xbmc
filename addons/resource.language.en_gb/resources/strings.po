@@ -23391,7 +23391,25 @@ msgctxt "#36646"
 msgid "During a slideshow, show the date and time from a picture's EXIF metadata, if it has them. Not every skin supports this."
 msgstr ""
 
-#empty strings from id 36647 to 36898
+#. Label of a settings group
+#: system/settings/android.xml
+msgctxt "#36647"
+msgid "Android TV"
+msgstr ""
+
+#. Label of setting "Services -> General -> Add videos to Watch Next"
+#: system/settings/android.xml
+msgctxt "#36648"
+msgid "Add videos to Watch Next"
+msgstr ""
+
+#. Description of setting with label #36648 "Add videos to Watch Next"
+#: system/settings/android.xml
+msgctxt "#36649"
+msgid "Show movies, episodes and recordings to resume, and the next episodes of TV shows being watched, in the Watch Next row of the home screen. Everyone who uses the device can see them there."
+msgstr ""
+
+#empty strings from id 36650 to 36898
 
 #. Description of setting with label #729 "Enable SSL"
 #: system/settings/settings.xml
