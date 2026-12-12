@@ -38,12 +38,12 @@ protected:
   float m_maxTempo{};
 };
 
-TEST_F(TestProcessInfo, DefaultTempoRangeIsUnchanged)
+TEST_F(TestProcessInfo, DefaultTempoRange)
 {
   EXPECT_FALSE(m_processInfo->IsTempoAllowed(0.7f));
   EXPECT_TRUE(m_processInfo->IsTempoAllowed(0.8f));
-  EXPECT_TRUE(m_processInfo->IsTempoAllowed(1.5f));
-  EXPECT_FALSE(m_processInfo->IsTempoAllowed(1.7f));
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(3.0f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(3.1f));
 }
 
 TEST_F(TestProcessInfo, MinTempoIsInclusive)
@@ -53,7 +53,29 @@ TEST_F(TestProcessInfo, MinTempoIsInclusive)
   EXPECT_TRUE(m_processInfo->IsTempoAllowed(0.5f));
   EXPECT_TRUE(m_processInfo->IsTempoAllowed(0.6f));
   EXPECT_FALSE(m_processInfo->IsTempoAllowed(0.4f));
-  EXPECT_FALSE(m_processInfo->IsTempoAllowed(1.7f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(3.1f));
+}
+
+TEST_F(TestProcessInfo, MaxTempoSetsTheCeiling)
+{
+  m_advancedSettings->m_maxTempo = 5.0f;
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(5.0f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(5.1f));
+
+  m_advancedSettings->m_maxTempo = 1.5f;
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(1.5f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(1.6f));
+}
+
+TEST_F(TestProcessInfo, TheSettingsStayWithinWhatThePlatformPlays)
+{
+  m_advancedSettings->m_minTempo = 0.1f;
+  m_advancedSettings->m_maxTempo = 10.0f;
+
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(0.4f));
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(0.5f));
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(5.0f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(5.1f));
 }
 
 TEST_F(TestProcessInfo, ATempoPastTheSettingsIsRefused)
