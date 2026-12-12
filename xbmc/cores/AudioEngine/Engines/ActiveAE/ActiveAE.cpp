@@ -891,6 +891,12 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           par = reinterpret_cast<MsgStreamParameter*>(msg->data);
           if (par->stream->m_processingBuffers)
           {
+            // a ratio within the atempo threshold is the resampler's to play
+            if (par->parameter.double_par != 1.0 && !par->stream->m_forceResampler)
+            {
+              par->stream->m_forceResampler = true;
+              par->stream->m_processingBuffers->ForceResampler(true);
+            }
             par->stream->m_processingBuffers->SetRR(par->parameter.double_par, m_settings.atempoThreshold);
           }
           return;
