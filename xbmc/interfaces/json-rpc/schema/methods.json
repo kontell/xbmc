@@ -781,6 +781,14 @@
             }
           ]
         }
+      },
+      {
+        "name": "correction",
+        "schema": {
+          "type": "boolean",
+          "default": false
+        },
+        "description": "Whether the tempo corrects the position, as a sync client's does for a few seconds: the GUI shows no seek bar for it and goes on showing the tempo before it. Only with a number"
       }
     ],
     "returns": {

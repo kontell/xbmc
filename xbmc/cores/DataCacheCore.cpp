@@ -12,6 +12,7 @@
 #include "cores/EdlEdit.h"
 
 #include <chrono>
+#include <cmath>
 #include <mutex>
 #include <utility>
 
@@ -485,6 +486,9 @@ void CDataCacheCore::SetSpeed(float tempo, float speed)
 {
   std::unique_lock lock(m_stateSection);
 
+  // a tempo the player takes is shown, unless it is a correction
+  if (tempo != m_stateInfo.m_tempo && !m_stateInfo.m_tempoIsCorrection)
+    m_stateInfo.m_shownTempo = tempo;
   m_stateInfo.m_tempo = tempo;
   m_stateInfo.m_speed = speed;
 }
@@ -501,6 +505,30 @@ float CDataCacheCore::GetTempo()
   std::unique_lock lock(m_stateSection);
 
   return m_stateInfo.m_tempo;
+}
+
+void CDataCacheCore::SetTempoAsked(float tempo, bool correction)
+{
+  std::unique_lock lock(m_stateSection);
+
+  m_stateInfo.m_tempoIsCorrection = correction;
+  // the viewer's, at the tempo a correction plays at already: no change of tempo will show it
+  if (!correction && std::lround(tempo * 1000) == std::lround(m_stateInfo.m_tempo * 1000))
+    m_stateInfo.m_shownTempo = m_stateInfo.m_tempo;
+}
+
+bool CDataCacheCore::IsTempoCorrection()
+{
+  std::unique_lock lock(m_stateSection);
+
+  return m_stateInfo.m_tempoIsCorrection;
+}
+
+float CDataCacheCore::GetShownTempo()
+{
+  std::unique_lock lock(m_stateSection);
+
+  return m_stateInfo.m_shownTempo;
 }
 
 void CDataCacheCore::SetFrameAdvance(bool fa)
