@@ -492,6 +492,11 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
               if (par->stream->m_processingBuffers)
                 par->stream->m_processingBuffers->ForceResampler(true);
             }
+            // the mode's ratio from here on, not from the next sync error
+            if (par->stream->m_processingBuffers)
+              par->stream->m_processingBuffers->SetRR(
+                  par->parameter.int_par ? par->stream->CalcResampleRatio(0.0) : 1.0,
+                  m_settings.atempoThreshold);
           }
           ConfigureLowLatency();
           return;
