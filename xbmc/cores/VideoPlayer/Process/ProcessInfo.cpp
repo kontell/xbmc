@@ -785,8 +785,28 @@ bool CProcessInfo::IsTempoAllowed(float tempo)
   constexpr float rounding = 0.0005f;
   const auto settings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
 
+  {
+    std::unique_lock lock(m_stateSection);
+    if (m_maxTempoPlayer > 0.0f && tempo > m_maxTempoPlayer + rounding)
+      return false;
+  }
+
   return (tempo > MinTempoPlatform() || tempo >= settings->m_minTempo - rounding) &&
          (tempo < MaxTempoPlatform() || tempo <= settings->m_maxTempo + rounding);
+}
+
+void CProcessInfo::SetMaxTempoPlayer(float tempo)
+{
+  std::unique_lock lock(m_stateSection);
+
+  // a player that replaces another sets its limit before the other gives its own up
+  if (tempo > 0.0f)
+  {
+    m_maxTempoPlayer = tempo;
+    ++m_maxTempoPlayers;
+  }
+  else if (m_maxTempoPlayers > 0 && --m_maxTempoPlayers == 0)
+    m_maxTempoPlayer = 0.0f;
 }
 
 unsigned int CProcessInfo::GetMaxPassthroughOffSyncDuration() const

@@ -67,3 +67,29 @@ TEST_F(TestProcessInfo, ATempoPastTheSettingsIsRefused)
   EXPECT_FALSE(m_processInfo->IsTempoAllowed(2.001f));
   EXPECT_FALSE(m_processInfo->IsTempoAllowed(2.04f));
 }
+
+TEST_F(TestProcessInfo, APlayerNarrowsTheRange)
+{
+  m_advancedSettings->m_maxTempo = 2.0f;
+
+  m_processInfo->SetMaxTempoPlayer(1.5f);
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(1.5f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(1.6f));
+
+  m_processInfo->SetMaxTempoPlayer(0.0f);
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(2.0f));
+}
+
+TEST_F(TestProcessInfo, APlayerReplacedLeavesItsSuccessorsLimit)
+{
+  m_advancedSettings->m_maxTempo = 2.0f;
+
+  // the successor is made before the player it replaces is destroyed
+  m_processInfo->SetMaxTempoPlayer(1.5f);
+  m_processInfo->SetMaxTempoPlayer(1.5f);
+  m_processInfo->SetMaxTempoPlayer(0.0f);
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(1.6f));
+
+  m_processInfo->SetMaxTempoPlayer(0.0f);
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(2.0f));
+}
