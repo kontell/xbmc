@@ -740,6 +740,7 @@ bool CDVDDemuxFFmpeg::Open(const std::shared_ptr<CDVDInputStream>& pInput, bool 
 
 void CDVDDemuxFFmpeg::Dispose()
 {
+  m_seekPosition.reset();
   m_pkt.result = -1;
   av_packet_unref(&m_pkt.pkt);
 
@@ -777,6 +778,7 @@ bool CDVDDemuxFFmpeg::Reset()
 
 void CDVDDemuxFFmpeg::Flush()
 {
+  m_seekPosition.reset();
   if (m_pFormatContext)
   {
     if (m_pFormatContext->pb)
@@ -1401,6 +1403,7 @@ void CDVDDemuxFFmpeg::FlushInputSeek()
 
 bool CDVDDemuxFFmpeg::SeekTime(double time, bool backwards, double* startpts)
 {
+  m_seekPosition.reset();
   bool hitEnd = false;
 
   if (!m_pInput)
@@ -1557,6 +1560,12 @@ bool CDVDDemuxFFmpeg::SeekTime(double time, bool backwards, double* startpts)
     CLog::Log(LOGDEBUG, "{} - seek ended up on time {}", __FUNCTION__,
               (int)(m_currentPts / DVD_TIME_BASE * 1000));
 
+  // Only a video landing tells where decoding can start.
+  if (ret >= 0 && !hitEnd && m_currentPts != DVD_NOPTS_VALUE && m_pkt.result >= 0 &&
+      static_cast<unsigned int>(m_pkt.pkt.stream_index) < m_pFormatContext->nb_streams &&
+      m_pFormatContext->streams[m_pkt.pkt.stream_index]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO)
+    m_seekPosition = m_currentPts;
+
   // in this case the start time is requested time
   if (startpts)
     *startpts = DVD_MSEC_TO_TIME(time);
@@ -1574,6 +1583,7 @@ bool CDVDDemuxFFmpeg::SeekTime(double time, bool backwards, double* startpts)
 
 bool CDVDDemuxFFmpeg::SeekByte(int64_t pos)
 {
+  m_seekPosition.reset();
   std::unique_lock lock(m_critSection);
   int ret = av_seek_frame(m_pFormatContext, -1, pos, AVSEEK_FLAG_BYTE);
 
@@ -2308,6 +2318,20 @@ CDemuxStream* CDVDDemuxFFmpeg::AddStream(int streamIdx)
         delete stream;
         return nullptr;
       }
+
+      // A clip can carry streams that only another playlist sharing it presents, eg. the audio of
+      // another cut of a seamless branching disc, which is wrong in the parts of this one
+      const auto bluray{std::static_pointer_cast<CDVDInputStreamBluray>(m_pInput)};
+      if (!bluray->IsPresentedStream(pStream->id))
+      {
+        CLog::Log(LOGDEBUG,
+                  "CDVDDemuxFFmpeg::AddStream - discarding bluray stream 0x{:04x} not presented by "
+                  "the playlist",
+                  pStream->id);
+        pStream->discard = AVDISCARD_ALL;
+        delete stream;
+        return nullptr;
+      }
       stream->dvdNavId = pStream->id;
 
       auto it = std::find_if(m_streams.begin(), m_streams.end(),
@@ -2326,7 +2350,6 @@ CDemuxStream* CDVDDemuxFFmpeg::AddStream(int streamIdx)
         delete stream;
         return nullptr;
       }
-      const auto bluray{std::static_pointer_cast<CDVDInputStreamBluray>(m_pInput)};
       std::string blurayLanguage;
       bluray->GetStreamInfo(pStream->id, blurayLanguage);
       stream->language = CLanguageTag::Parse(blurayLanguage);
@@ -2474,6 +2497,7 @@ std::chrono::milliseconds CDVDDemuxFFmpeg::GetChapterPos(int chapterIdx)
 
 bool CDVDDemuxFFmpeg::SeekChapter(int chapter, double* startpts)
 {
+  m_seekPosition.reset();
   if (chapter < 1)
     chapter = 1;
 
