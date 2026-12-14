@@ -86,10 +86,13 @@ CMediaPipelineWasm::CMediaPipelineWasm(std::unique_ptr<IMediaBackendWasm> backen
   m_picture.Reset();
   m_picture.videoBuffer = m_videoBuffer.get();
   m_processInfo.GetVideoBufferManager().ReleasePools();
+  // UpdatePlayback() takes a faster rate for trickplay and pauses the backend
+  m_processInfo.SetMaxTempoPlayer(static_cast<float>(MAX_RATE));
 }
 
 CMediaPipelineWasm::~CMediaPipelineWasm()
 {
+  m_processInfo.SetMaxTempoPlayer(0.0f);
   Unload();
 }
 

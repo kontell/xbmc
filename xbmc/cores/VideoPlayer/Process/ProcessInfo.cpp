@@ -13,6 +13,7 @@
 #include "settings/AdvancedSettings.h"
 #include "settings/SettingsComponent.h"
 
+#include <algorithm>
 #include <memory>
 #include <mutex>
 
@@ -770,23 +771,47 @@ float CProcessInfo::GetNewTempo()
 
 float CProcessInfo::MinTempoPlatform()
 {
-  return 0.75f;
+  // where the engine's atempo filter stops
+  return 0.5f;
 }
 
 float CProcessInfo::MaxTempoPlatform()
 {
-  return 1.55f;
+  // The audio is followed well past this, the video has to be decoded that much faster too
+  return 5.0f;
 }
 
 bool CProcessInfo::IsTempoAllowed(float tempo)
 {
-  if ((tempo > MinTempoPlatform() ||
-       tempo > CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_minTempo - 0.05f) &&
-      (tempo < MaxTempoPlatform() ||
-       tempo < CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_maxTempo + 0.05f))
-    return true;
+  // the mintempo and maxtempo advanced settings set the range, within what the platform plays
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
+  const float minTempo = std::max(MinTempoPlatform(), settings->m_minTempo);
+  const float maxTempo = std::min(MaxTempoPlatform(), settings->m_maxTempo);
 
-  return false;
+  // room for the float a 0.1 step lands on and no more: the audio can't follow a clock set
+  // outside the range
+  constexpr float rounding = 0.0005f;
+  {
+    std::unique_lock lock(m_stateSection);
+    if (m_maxTempoPlayer > 0.0f && tempo > m_maxTempoPlayer + rounding)
+      return false;
+  }
+
+  return tempo >= minTempo - rounding && tempo <= maxTempo + rounding;
+}
+
+void CProcessInfo::SetMaxTempoPlayer(float tempo)
+{
+  std::unique_lock lock(m_stateSection);
+
+  // a player that replaces another sets its limit before the other gives its own up
+  if (tempo > 0.0f)
+  {
+    m_maxTempoPlayer = tempo;
+    ++m_maxTempoPlayers;
+  }
+  else if (m_maxTempoPlayers > 0 && --m_maxTempoPlayers == 0)
+    m_maxTempoPlayer = 0.0f;
 }
 
 unsigned int CProcessInfo::GetMaxPassthroughOffSyncDuration() const
