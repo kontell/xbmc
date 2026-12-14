@@ -122,7 +122,7 @@ public:
   void Flush();
   void SetDrain(bool drain);
   bool IsDrained();
-  void SetRR(double rr, double atempoThreshold);
+  void SetRR(double rr, double atempoThreshold, bool keepTempo = false);
   double GetRR();
   void FillBuffer();
   bool DoesNormalize();
@@ -276,18 +276,12 @@ protected:
   int m_resampleMode;
   double m_resampleIntegral;
   double m_clockSpeed;
-  // The ratio the stream's owner asked for with SetResampleRatio(). The sync
-  // servo owns the ratio while it resamples (m_resampleMode); otherwise this
-  // one stands, across a flush and a re-configuration of the buffers.
-  double m_requestedResampleRatio;
-  // Runs while the output made at the previous requested ratio plays out.
-  XbmcThreads::EndTime<> m_ratioSettle;
-  double m_settleRatio = 1.0; // the ratio that output was made at
   enum AVMatrixEncoding m_matrixEncoding;
   enum AVAudioServiceType m_audioServiceType;
   //! Set by CActiveAE when it reinitialises the sink under this stream.
   std::atomic<bool> m_sinkFormatChanged{false};
   bool m_forceResampler;
+  bool m_realtime{false};
   IAEClockCallback *m_pClock;
   CSyncError m_syncError;
   double m_lastSyncError;

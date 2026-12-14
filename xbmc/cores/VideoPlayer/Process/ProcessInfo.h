@@ -120,11 +120,15 @@ public:
   float GetNewSpeed();
   void SetFrameAdvance(bool fa);
   bool IsFrameAdvance();
-  void SetTempo(float tempo, bool correction);
-  void SetNewTempo(float tempo, bool correction);
+  void SetTempo(float tempo);
+  void SetNewTempo(float tempo);
+  //! Sets the tempo the player has come to play at, unless another has been asked for since
+  void SetTempoIfNew(float tempo);
   float GetNewTempo();
-  bool IsTempoCorrection();
   bool IsTempoAllowed(float tempo);
+  //! The fastest tempo the player in use plays, where it stops short of the range. 0 gives the
+  //! limit up, which goes when every player that set one has.
+  void SetMaxTempoPlayer(float tempo);
   void SetLevelVQ(int level);
   int GetLevelVQ();
   void SetGuiRender(bool gui);
@@ -133,8 +137,7 @@ public:
   bool GetVideoRender();
   unsigned int GetMaxPassthroughOffSyncDuration() const;
 
-  void SetPlayTimes(
-      time_t start, int64_t current, int64_t min, int64_t max, bool moving = true);
+  void SetPlayTimes(time_t start, int64_t current, int64_t min, int64_t max, bool moving = false);
   //! ms to add to the play time for the position on the stream's own clock, when known
   void SetPresentationTimeOffset(std::optional<int64_t> offsetMs);
   int64_t GetMaxTime();
@@ -203,7 +206,8 @@ protected:
   std::atomic_bool m_renderVideoLayer;
   float m_tempo;
   float m_newTempo;
-  bool m_tempoIsCorrection = false;
+  float m_maxTempoPlayer = 0.0f;
+  int m_maxTempoPlayers = 0; // players that have set a limit and not given it up
   float m_speed;
   float m_newSpeed;
   bool m_frameAdvance;

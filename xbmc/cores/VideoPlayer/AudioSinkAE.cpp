@@ -71,10 +71,6 @@ bool CAudioSinkAE::Create(const DVDAudioFrame &audioframe, AVCodecID codec, bool
   m_channelLayout = audioframe.format.m_channelLayout;
   m_dataType = audioframe.format.m_streamInfo.m_type;
 
-  // the rate asked for before the stream was (re)made; a bitstream plays as it is
-  if (!m_bPassthrough && m_requestedResampleRatio != 1.0)
-    m_pAudioStream->SetResampleRatio(m_requestedResampleRatio);
-
   return true;
 }
 
@@ -164,8 +160,7 @@ unsigned int CAudioSinkAE::AddPackets(const DVDAudioFrame &audioframe)
     lock.lock();
   } while (!m_bAbort);
 
-  // the delay is output time, which at a tempo stands for that much more of the stream
-  m_playingPts = audioframe.pts + audioframe.duration - GetDelay() * PlayRate();
+  m_playingPts = audioframe.pts + audioframe.duration - GetDelay();
   m_timeOfPts = m_pClock->GetAbsoluteClock();
 
   return total - frames;
@@ -345,34 +340,8 @@ void CAudioSinkAE::SetResampleMode(int mode)
   {
     m_pAudioStream->SetResampleMode(mode);
   }
-}
-
-void CAudioSinkAE::SetResampleRatio(double ratio)
-{
-  std::unique_lock lock(m_critSection);
-  m_requestedResampleRatio = ratio;
-  if (m_pAudioStream && !m_bPassthrough)
-    m_pAudioStream->SetResampleRatio(ratio);
-}
-
-double CAudioSinkAE::PlayRate() const
-{
-  return m_bPassthrough || m_requestedResampleRatio <= 0.0 ? 1.0 : 1.0 / m_requestedResampleRatio;
-}
-
-double CAudioSinkAE::GetPlayRate()
-{
-  std::unique_lock lock(m_critSection);
-  return PlayRate();
-}
-
-double CAudioSinkAE::GetRateChangeDelay()
-{
-  std::unique_lock lock(m_critSection);
-  if (!m_pAudioStream)
-    return 0.0;
-
-  return m_pAudioStream->GetSyncInfo().rateDelay * DVD_TIME_BASE;
+  // an error reported in the mode before was that mode's to correct
+  m_syncError = 0.0;
 }
 
 double CAudioSinkAE::GetClock()
@@ -385,10 +354,20 @@ double CAudioSinkAE::GetClock()
 
 double CAudioSinkAE::GetClockSpeed()
 {
+  // what the engine makes now is heard once the clock has taken the speed it was last asked for
   if (m_pClock)
-    return m_pClock->GetClockSpeed();
+    return m_pClock->GetClockSpeedToCome();
   else
     return 1.0;
+}
+
+double CAudioSinkAE::GetRateChangeDelay()
+{
+  std::unique_lock lock(m_critSection);
+  if (!m_pAudioStream)
+    return 0.0;
+
+  return m_pAudioStream->GetSyncInfo().rateDelay * DVD_TIME_BASE;
 }
 
 CAEStreamInfo::DataType CAudioSinkAE::GetPassthroughStreamType(AVCodecID codecId,

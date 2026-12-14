@@ -104,6 +104,9 @@ constexpr auto EMPTY_PACKET_GRACE = 1ms;
 constexpr auto EMPTY_PACKET_MAX_SLEEP = 10ms;
 // sleep 1/N of the run so far, at least 1 ms, so a long read is picked up about 1/N late
 constexpr int EMPTY_PACKET_SLEEP_DIVISOR = 8;
+// How long a realtime source has nothing to give at its live edge: longer than a source takes
+// between its downloads short of the edge, and shorter than a live source's segments
+constexpr auto LIVE_EDGE_DRY_TIME = 500ms;
 
 bool IsKnownLanguage(const CLanguageTag& language)
 {
@@ -814,7 +817,7 @@ CVideoPlayer::CVideoPlayer(IPlayerCallback& callback)
   // if we have a gui, register the cache
   m_processInfo->SetDataCache(&CServiceBroker::GetDataCacheCore());
   m_processInfo->SetSpeed(1.0);
-  m_processInfo->SetTempo(1.0, false);
+  m_processInfo->SetTempo(1.0);
   m_processInfo->SetFrameAdvance(false);
 
   CreatePlayers();
@@ -857,7 +860,7 @@ bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options
   m_item = file;
   m_playerOptions = options;
 
-  m_processInfo->SetPlayTimes(0, 0, 0, 0, false);
+  m_processInfo->SetPlayTimes(0,0,0,0);
   m_processInfo->SetPresentationTimeOffset(std::nullopt);
   m_bAbortRequest = false;
   m_error = false;
@@ -1460,7 +1463,7 @@ void CVideoPlayer::Prepare()
   CFFmpegLog::SetLogLevel(1);
   SetPlaySpeed(DVD_PLAYSPEED_NORMAL);
   m_processInfo->SetSpeed(1.0);
-  m_processInfo->SetTempo(1.0, false);
+  m_processInfo->SetTempo(1.0);
   m_processInfo->SetFrameAdvance(false);
   m_State.Clear();
   m_CurrentVideo.hint.Clear();
@@ -1609,7 +1612,8 @@ void CVideoPlayer::Prepare()
     {
       if (m_pDemuxer->SeekTime(starttime.count(), true, &startpts))
       {
-        FlushBuffers(starttime.count() / 1000 * AV_TIME_BASE, true, true);
+        FlushBuffers(starttime.count() / 1000 * AV_TIME_BASE, true, true,
+                     DVD_MSEC_TO_TIME(starttime.count()));
         CLog::Log(LOGDEBUG, "{} - starting demuxer from: {}", __FUNCTION__, starttime.count());
       }
       else
@@ -1660,6 +1664,9 @@ void CVideoPlayer::Process()
     if (IsPresentationSuspended(SuspendReason::DISPLAY_LOST))
     {
       emptySince.reset();
+      // Published from here: this guard skips the UpdatePlayState below it, and the play time
+      // has to stop with the clock
+      UpdatePlayState(200);
       CThread::Sleep(50ms);
       continue;
     }
@@ -1790,15 +1797,17 @@ void CVideoPlayer::Process()
     if (pPacket && !pStream)
     {
       const auto now = std::chrono::steady_clock::now();
+      const bool empty = pPacket->iStreamId == -1 && !pPacket->m_inputDropped;
       // nothing yet; special packets, dropped input and reads that blocked are progress
-      const bool waiting = pPacket->iStreamId == -1 && !pPacket->m_inputDropped &&
-                           now - readStart <= EMPTY_PACKET_GRACE;
+      const bool waiting = empty && now - readStart <= EMPTY_PACKET_GRACE;
 
       /* probably a empty packet, just free it and move on */
       CDVDDemuxUtils::FreeDemuxPacket(pPacket);
 
-      // a source that cannot keep up hands these back as fast as we ask
-      if (m_sourceDrySince == std::chrono::steady_clock::time_point{})
+      // the source had nothing to give, however long the read took
+      if (!empty)
+        m_sourceDrySince.reset();
+      else if (!m_sourceDrySince)
         m_sourceDrySince = now;
 
       if (!waiting)
@@ -1869,8 +1878,7 @@ void CVideoPlayer::Process()
 
         SetCaching(CACHESTATE_DONE);
         CLog::Log(LOGINFO, "VideoPlayer: next stream, wait for old streams to be finished");
-        CloseStream(m_CurrentAudio, true);
-        CloseStream(m_CurrentVideo, true);
+        CloseStreamPlayers(true);
 
         m_syncStartPtsWait.reset();
         m_CurrentAudio.Clear();
@@ -1883,7 +1891,7 @@ void CVideoPlayer::Process()
       if(next == CDVDInputStream::NEXTSTREAM_RETRY)
       {
         // nothing to read, as an empty packet says
-        if (m_sourceDrySince == std::chrono::steady_clock::time_point{})
+        if (!m_sourceDrySince)
           m_sourceDrySince = std::chrono::steady_clock::now();
         CThread::Sleep(100ms);
         continue;
@@ -1918,7 +1926,7 @@ void CVideoPlayer::Process()
       break;
     }
 
-    m_sourceDrySince = {};
+    m_sourceDrySince.reset();
 
     // Drop the packets the demuxer replays after a subtitle stream change
     if (IsReplayedPacket(pStream, pPacket))
@@ -2385,8 +2393,7 @@ void CVideoPlayer::HandlePlaySpeed()
 
   if (m_caching == CACHESTATE_DONE)
   {
-    // a realtime stream at a tempo is buffered as at normal speed, and keeps the tempo when it
-    // plays on
+    // a realtime stream at a tempo is buffered as at normal speed, and plays on at the tempo
     const bool playing = m_playSpeed == DVD_PLAYSPEED_NORMAL ||
                          (m_playSpeedIsTempo && m_pInputStream->IsRealtime());
     if (playing && !tolerateStall)
@@ -2435,7 +2442,7 @@ void CVideoPlayer::HandlePlaySpeed()
           }
         }
       }
-      // care for live streams; at a tempo the audio is the clock, see CVideoPlayerAudio
+      // care for live streams
       else if (m_pInputStream->IsRealtime() && m_playSpeed == DVD_PLAYSPEED_NORMAL)
       {
         // Skip SpeedAdjust for passthrough: the message queue level metric is
@@ -2693,18 +2700,14 @@ void CVideoPlayer::HandlePlaySpeed()
     float currentTempo = m_processInfo->GetNewTempo();
     if (currentTempo != 1.0f)
     {
-      // a correction goes back as one
-      SetTempo(1.0f, m_processInfo->IsTempoCorrection());
+      SetTempo(1.0f);
     }
   }
   // Faster than its source, a realtime stream plays what it holds ahead of the position until it
-  // reaches the source's live edge, where the demuxer finds nothing to read until the next piece
-  // arrives. Half a second of that is longer than a source takes between its own downloads short
-  // of the edge, and shorter than a live source's segments. Then back to normal speed, with what
-  // the queues hold to play on.
-  else if (m_playSpeedIsTempo && m_playSpeed > DVD_PLAYSPEED_NORMAL &&
-           m_sourceDrySince != std::chrono::steady_clock::time_point{} &&
-           std::chrono::steady_clock::now() - m_sourceDrySince >= 500ms &&
+  // reaches the source's live edge. Back to normal speed there, with what the queues hold to
+  // play on.
+  else if (m_playSpeedIsTempo && m_playSpeed > DVD_PLAYSPEED_NORMAL && m_sourceDrySince &&
+           std::chrono::steady_clock::now() - *m_sourceDrySince >= LIVE_EDGE_DRY_TIME &&
            m_caching == CACHESTATE_DONE && m_pInputStream->IsRealtime() &&
            m_processInfo->GetNewTempo() != 1.0f)
   {
@@ -2713,7 +2716,7 @@ void CVideoPlayer::HandlePlaySpeed()
               "tempo {:.3f}, back to normal speed. Audio: {} - Video: {}",
               static_cast<double>(m_playSpeed) / DVD_PLAYSPEED_NORMAL,
               m_VideoPlayerAudio->GetLevel(), m_processInfo->GetLevelVQ());
-    SetTempo(1.0f, m_processInfo->IsTempoCorrection());
+    SetTempo(1.0f);
   }
 }
 
@@ -3227,8 +3230,7 @@ void CVideoPlayer::OnExit()
       break;
   }
 
-  CloseStream(m_CurrentAudio, !m_bAbortRequest);
-  CloseStream(m_CurrentVideo, !m_bAbortRequest);
+  CloseStreamPlayers(!m_bAbortRequest);
   CloseStream(m_CurrentTeletext,!m_bAbortRequest);
   CloseStream(m_CurrentRadioRDS, !m_bAbortRequest);
   CloseStream(m_CurrentAudioID3, !m_bAbortRequest);
@@ -3327,7 +3329,7 @@ void CVideoPlayer::HandleMessages()
       m_item = msg.GetItem();
       m_playerOptions = msg.GetOptions();
 
-      m_processInfo->SetPlayTimes(0, 0, 0, 0, false);
+      m_processInfo->SetPlayTimes(0,0,0,0);
       m_processInfo->SetPresentationTimeOffset(std::nullopt);
 
       m_outboundEvents->Submit([this]() {
@@ -3438,7 +3440,7 @@ void CVideoPlayer::HandleMessages()
         time -= m_State.time_offset/1000l;
 
       CLog::Log(LOGDEBUG, "demuxer seek to: {:f}", time);
-      if (m_pDemuxer && m_pDemuxer->SeekTime(time, backward, &start))
+      if (SeekDemuxer(time, backward, &start))
       {
         CLog::Log(LOGDEBUG, "demuxer seek to: {:f}, success", time);
         if(m_pSubtitleDemuxer)
@@ -3453,7 +3455,7 @@ void CVideoPlayer::HandleMessages()
         m_State.dts = start;
         m_State.lastSeek = m_clock.GetAbsoluteClock();
 
-        FlushBuffers(start, accurate, msg.GetSync());
+        SeekBuffers(start, accurate, msg.GetSync());
       }
       else if (m_pDemuxer)
       {
@@ -3500,7 +3502,7 @@ void CVideoPlayer::HandleMessages()
 
       const auto FinishChapterSeek = [this, &offset, &start, &newChapter, &seekDone, beforeSeek]()
       {
-        FlushBuffers(start, true, true);
+        SeekBuffers(start, true, true);
         if (start != DVD_NOPTS_VALUE)
         {
           const int64_t targetTime{
@@ -3599,6 +3601,7 @@ void CVideoPlayer::HandleMessages()
       SelectionStream& st = m_SelectionStreams.Get(StreamType::AUDIO, pMsg2->GetStreamId());
       if(st.source != STREAM_SOURCE_NONE)
       {
+        OnStreamChange();
         if(st.source == STREAM_SOURCE_NAV && m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD))
         {
           std::shared_ptr<CDVDInputStreamNavigator> pStream = std::static_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream);
@@ -3648,6 +3651,7 @@ void CVideoPlayer::HandleMessages()
       SelectionStream& st = m_SelectionStreams.Get(StreamType::VIDEO, pMsg2->GetStreamId());
       if (st.source != STREAM_SOURCE_NONE)
       {
+        OnStreamChange();
         if (st.source == STREAM_SOURCE_NAV && m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD))
         {
           std::shared_ptr<CDVDInputStreamNavigator> pStream = std::static_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream);
@@ -3806,7 +3810,6 @@ void CVideoPlayer::HandleMessages()
     {
       const auto msg = std::static_pointer_cast<CDVDMsgPlayerSetSpeed>(pMsg);
       const int speed = msg->GetSpeed();
-      const int previousSpeed = m_playSpeed;
 
       // correct our current clock, as it would start going wrong otherwise
       if (m_State.timestamp > 0)
@@ -3824,8 +3827,8 @@ void CVideoPlayer::HandleMessages()
         m_stateClock = GetCaughtUpClock();
       }
 
-      const SpeedChangeNotifications notifications = GetSpeedChangeNotifications(
-          m_playSpeed, m_playSpeedIsTempo, speed, msg->IsTempo(), msg->IsCorrection());
+      const SpeedChangeNotifications notifications =
+          GetSpeedChangeNotifications(m_playSpeed, m_playSpeedIsTempo, speed, msg->IsTempo());
 
       if (notifications.resumed)
         m_callback.OnPlayBackResumed();
@@ -3834,10 +3837,11 @@ void CVideoPlayer::HandleMessages()
       {
         // a tempo plays at normal speed: the announcement reads the tempo itself
         m_callback.OnPlayBackSpeedChanged(msg->IsTempo() ? 1 : speed / DVD_PLAYSPEED_NORMAL);
+        // The GUI's seek bar shows a change of speed, but not a correction or its end: the
+        // viewer did not change the speed
+        if (!msg->IsCorrection())
+          m_processInfo->SeekFinished(0);
       }
-
-      if (notifications.shownAsSeek)
-        m_processInfo->SeekFinished(0);
 
       if (m_pInputStream->IsStreamType(DVDSTREAM_TYPE_PVRMANAGER) && speed != m_playSpeed)
       {
@@ -3878,27 +3882,32 @@ void CVideoPlayer::HandleMessages()
       {
         // a tempo plays at normal speed, so it ends any trickplay
         m_processInfo->SetSpeed(1.0f);
-        m_processInfo->SetTempo(static_cast<float>(speed) / DVD_PLAYSPEED_NORMAL,
-                                msg->IsCorrection());
+        // a tempo asked for since, by a later message or while paused, stands
+        m_processInfo->SetTempoIfNew(static_cast<float>(speed) / DVD_PLAYSPEED_NORMAL);
       }
       else
         m_processInfo->SetSpeed(static_cast<float>(speed) / DVD_PLAYSPEED_NORMAL);
 
       m_processInfo->SetFrameAdvance(false);
 
-      // A change between playing speeds reaches the audio as a rate, which the audio already
-      // queued does not get: the clock changes speed when the new rate is heard, so that the
-      // picture keeps to the sound. A pause keeps that audio for the resume.
+      // A change between playing speeds reaches the audio as a resample ratio, which the audio
+      // already made does not take: the clock changes speed when the audio at the new ratio is
+      // heard, so that the picture keeps to the sound. A pause keeps that audio for the resume.
       const bool resuming = m_playSpeed == DVD_PLAYSPEED_PAUSE;
       const int heldSpeed = resuming ? m_speedBeforePause : m_playSpeed;
       const bool playingBefore = heldSpeed != DVD_PLAYSPEED_PAUSE && !wasFFRW;
       const bool playingAfter = speed == DVD_PLAYSPEED_NORMAL || isTempoSpeed;
       const double rateDelay = playingBefore && playingAfter && speed != heldSpeed
-                                   ? m_VideoPlayerAudio->GetRateChangeDelay(isTempoSpeed)
+                                   ? m_VideoPlayerAudio->GetRateChangeDelay()
                                    : 0.0;
-      // the speed the clock already runs at, or has queued, leaves it alone
-      const bool repeated = speed == m_playSpeed && isTempoSpeed == m_playSpeedIsTempo &&
-                            m_streamPlayerSpeed == speed;
+      // the speed the clock already runs at, or is to take, leaves it alone
+      const bool repeated = speed == m_playSpeed && m_streamPlayerSpeed == speed;
+
+      CLog::Log(LOGDEBUG, "CVideoPlayer::HandleMessages - speed {} to {}, clock {}", m_playSpeed,
+                speed,
+                repeated          ? "unchanged"
+                : rateDelay > 0.0 ? StringUtils::Format("in {} ms", DVD_TIME_TO_MSEC(rateDelay))
+                                  : "now");
 
       if (speed == DVD_PLAYSPEED_PAUSE && !resuming)
         m_speedBeforePause = wasFFRW ? DVD_PLAYSPEED_PAUSE : m_playSpeed;
@@ -3914,22 +3923,12 @@ void CVideoPlayer::HandleMessages()
       }
       else if (!repeated)
         m_clock.SetSpeed(speed);
-      // the live clock adjustment does not carry into or out of a tempo
-      if (isTempoSpeed && m_pInputStream->IsRealtime())
-        m_clock.SetSpeedAdjust(0);
       m_VideoPlayerAudio->SetSpeed(speed, isTempoSpeed);
       m_VideoPlayerVideo->SetSpeed(speed);
       m_streamPlayerSpeed = speed;
-
-      CLog::Log(LOGDEBUG, "CVideoPlayer::HandleMessages - speed {:.3f} to {:.3f}{}, clock {}",
-                static_cast<double>(previousSpeed) / DVD_PLAYSPEED_NORMAL,
-                static_cast<double>(speed) / DVD_PLAYSPEED_NORMAL,
-                !isTempoSpeed         ? ""
-                : msg->IsCorrection() ? " (tempo, correction)"
-                                      : " (tempo)",
-                repeated          ? "unchanged"
-                : rateDelay > 0.0 ? StringUtils::Format("in {} ms", DVD_TIME_TO_MSEC(rateDelay))
-                                  : "now");
+      // the live clock adjustment runs at normal speed only
+      if (isTempoSpeed && speed != DVD_PLAYSPEED_NORMAL && m_pInputStream->IsRealtime())
+        m_clock.SetSpeedAdjust(0);
     }
     else if (pMsg->IsType(CDVDMsg::PLAYER_FRAME_ADVANCE))
     {
@@ -4063,15 +4062,15 @@ void CVideoPlayer::SetCaching(ECacheState state)
 }
 
 CVideoPlayer::SpeedChangeNotifications CVideoPlayer::GetSpeedChangeNotifications(
-    int previousSpeed, bool previousIsTempo, int newSpeed, bool isTempo, bool isCorrection)
+    int previousSpeed, bool previousIsTempo, int newSpeed, bool isTempo)
 {
   SpeedChangeNotifications notifications;
 
   const bool wasPaused = (previousSpeed == DVD_PLAYSPEED_PAUSE);
   const bool unpausedToNormal = wasPaused && (newSpeed == DVD_PLAYSPEED_NORMAL || isTempo);
   // Trickplay and a tempo at the same speed are reported apart, as speed or as tempo
-  const bool modeChanged = newSpeed == previousSpeed && newSpeed != DVD_PLAYSPEED_NORMAL &&
-                           isTempo != previousIsTempo;
+  const bool modeChanged =
+      newSpeed == previousSpeed && newSpeed != DVD_PLAYSPEED_NORMAL && isTempo != previousIsTempo;
 
   if (wasPaused && newSpeed != DVD_PLAYSPEED_PAUSE && !unpausedToNormal)
     notifications.resumed = true;
@@ -4079,8 +4078,6 @@ CVideoPlayer::SpeedChangeNotifications CVideoPlayer::GetSpeedChangeNotifications
   if (newSpeed != DVD_PLAYSPEED_PAUSE && (newSpeed != previousSpeed || modeChanged) &&
       !unpausedToNormal)
     notifications.speedChanged = true;
-
-  notifications.shownAsSeek = notifications.speedChanged && !isCorrection;
 
   return notifications;
 }
@@ -4543,9 +4540,8 @@ bool CVideoPlayer::RereadSubtitleData()
   // seek in their own way and may reset the demuxer or restart the timeline. Not while
   // fast-forwarding or rewinding, the demuxer discards frames there. The player time
   // has to be the demuxer time. Returns false if not done, the player has to seek then.
-  const bool ffrw{
-      m_playSpeed != DVD_PLAYSPEED_NORMAL && m_playSpeed != DVD_PLAYSPEED_PAUSE &&
-      !m_processInfo->IsTempoAllowed(static_cast<float>(m_playSpeed) / DVD_PLAYSPEED_NORMAL)};
+  const bool ffrw{m_playSpeed != DVD_PLAYSPEED_NORMAL && m_playSpeed != DVD_PLAYSPEED_PAUSE &&
+                  !m_playSpeedIsTempo};
   if (ffrw || m_offset_pts != 0.0 || !m_pInputStream->IsStreamType(DVDSTREAM_TYPE_FILE))
     return false;
 
@@ -4684,7 +4680,7 @@ void CVideoPlayer::SetSpeed(float speed)
       float currentTempo = m_processInfo->GetNewTempo();
       if (currentTempo != 1.0f)
       {
-        SetTempo(currentTempo, m_processInfo->IsTempoCorrection());
+        SetTempo(currentTempo);
         return;
       }
     }
@@ -4698,7 +4694,7 @@ int CVideoPlayer::TempoToSpeed(float tempo)
   return static_cast<int>(std::lround(tempo * DVD_PLAYSPEED_NORMAL));
 }
 
-void CVideoPlayer::SetTempo(float tempo, bool correction)
+void CVideoPlayer::SetTempo(float tempo)
 {
   // three decimals, and the tempo read back is the one the player will take
   const int speed = TempoToSpeed(tempo);
@@ -4708,14 +4704,16 @@ void CVideoPlayer::SetTempo(float tempo, bool correction)
     // a tempo message would resume play: paused, the tempo waits for the resume to ask for it
     if (m_processInfo->GetNewSpeed() == DVD_PLAYSPEED_PAUSE)
     {
-      m_processInfo->SetTempo(tempo, correction);
+      m_processInfo->SetTempo(tempo);
       return;
     }
 
-    CDVDMsgPlayerSetSpeed::SpeedParams params = {speed, true, correction};
-    m_messenger.Put(std::make_shared<CDVDMsgPlayerSetSpeed>(params));
+    // before the message, which is only taken as the tempo while it is the one asked for
+    m_processInfo->SetNewTempo(tempo);
 
-    m_processInfo->SetNewTempo(tempo, correction);
+    CDVDMsgPlayerSetSpeed::SpeedParams params = {
+        speed, true, CServiceBroker::GetDataCacheCore().IsTempoCorrection()};
+    m_messenger.Put(std::make_shared<CDVDMsgPlayerSetSpeed>(params));
   }
 }
 
@@ -4922,7 +4920,7 @@ bool CVideoPlayer::OpenAudioStream(CDVDStreamInfo& hint, bool reset)
 
     SendPresentationState(*player);
 
-    static_cast<IDVDStreamPlayerAudio*>(player)->SetSpeed(m_streamPlayerSpeed);
+    static_cast<IDVDStreamPlayerAudio*>(player)->SetSpeed(m_streamPlayerSpeed, m_playSpeedIsTempo);
     m_CurrentAudio.syncState = IDVDStreamPlayer::SYNC_STARTING;
     m_CurrentAudio.packets = 0;
   }
@@ -5192,7 +5190,32 @@ bool CVideoPlayer::CloseStream(CCurrentStream& current, bool bWaitForBuffers)
   return true;
 }
 
-void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
+void CVideoPlayer::SeekBuffers(const double pts, const bool accurate, const bool sync)
+{
+  FlushBuffers(pts, accurate, sync, pts == DVD_NOPTS_VALUE ? std::nullopt : std::optional{pts});
+}
+
+bool CVideoPlayer::SeekDemuxer(const double time, const bool backwards, double* startpts)
+{
+  return m_pDemuxer && m_pDemuxer->SeekTime(time, backwards, startpts);
+}
+
+void CVideoPlayer::FlushStreamPlayers(const bool sync, std::optional<double>)
+{
+  m_VideoPlayerAudio->Flush(sync);
+  m_VideoPlayerVideo->Flush(sync);
+}
+
+void CVideoPlayer::CloseStreamPlayers(const bool waitForBuffers)
+{
+  CloseStream(m_CurrentAudio, waitForBuffers);
+  CloseStream(m_CurrentVideo, waitForBuffers);
+}
+
+void CVideoPlayer::FlushBuffers(const double pts,
+                                const bool accurate,
+                                const bool sync,
+                                const std::optional<double> seekPts)
 {
   m_syncStartPtsWait.reset();
   m_syncWait.reset();
@@ -5250,12 +5273,14 @@ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
   m_CurrentAudioID3.startpts = startpts;
   m_CurrentAudioID3.packets = 0;
 
-  m_VideoPlayerAudio->Flush(sync);
-  m_VideoPlayerVideo->Flush(sync);
+  FlushStreamPlayers(sync, seekPts);
   m_VideoPlayerSubtitle->Flush();
   m_VideoPlayerTeletext->Flush();
   m_VideoPlayerRadioRDS->Flush();
   m_VideoPlayerAudioID3->Flush();
+
+  // the audio a change of the clock's speed was timed for is gone
+  m_clock.TakeSpeedToCome();
 
   // drop queued pre-seek frames to avoid starving RenderManager's buffer pool so post-seek overlays/subtitles do not get dropped
   if (sync)
@@ -6388,9 +6413,8 @@ void CVideoPlayer::UpdatePlayState(double timeout)
 
     state.canpause = m_pInputStream->CanPause();
 
-    // A realtime stream plays at a tempo too, with its audio as the clock while it does (see
-    // CVideoPlayerAudio). One with no time range to move in is refused below.
     bool realtime = m_pInputStream->IsRealtime();
+    // refused below for a stream with no time range to move in, as a live one with no buffer
     state.cantempo = CanTempo();
 
     // Before the realtime state, which the audio player acts on as soon as it sees it
@@ -6517,9 +6541,10 @@ void CVideoPlayer::UpdatePlayState(double timeout)
     state.canpause = true;
   }
 
-  // the clock is stopped while the player buffers, at the speed in force
+  // the clock is stopped while the player buffers, at the speed in force, and while the
+  // presentation is suspended
   m_processInfo->SetPlayTimes(state.startTime, state.time, state.timeMin, state.timeMax,
-                              m_streamPlayerSpeed != DVD_PLAYSPEED_PAUSE);
+                              m_streamPlayerSpeed != DVD_PLAYSPEED_PAUSE && !m_clock.IsPaused());
   m_processInfo->SetPresentationTimeOffset(state.presentationOffset);
 
   std::unique_lock lock(m_StateSection);
@@ -6538,9 +6563,8 @@ double CVideoPlayer::GetCaughtUpClock()
 
 bool CVideoPlayer::CanTempo()
 {
-  // With the display clock the engine's sync servo resamples the audio to the clock;
-  // without it CVideoPlayerAudio asks the stream for the rate. Either way the clock
-  // runs at the tempo and the rest of the player follows the clock.
+  // The clock runs at the tempo and the audio is resampled to it, with the display clock or
+  // without: see CVideoPlayerAudio
   return true;
 }
 

@@ -49,7 +49,7 @@ public:
   void SetVolume(float volume) override;
   void SetDynamicRangeCompression(long drc) override;
   void SetSpeed(float speed = 0) override;
-  void SetTempo(float tempo, bool correction) override;
+  void SetTempo(float tempo) override;
   bool SupportsTempo() const override;
   int GetCacheLevel() const override;
   void SetTotalTime(int64_t time) override;
@@ -99,8 +99,8 @@ private:
   struct MixedTempo
   {
     double ratio = 1.0; // the resample ratio the engine was last seen at
-    double tempoBefore = 1.0; // the tempo it played at before that ratio
-    double heldBefore = 0.0; // seconds it had made at the one before when it took that ratio
+    double tempoBefore = 1.0; // the tempo of what it had made when it took that ratio
+    double heldBefore = 0.0; // seconds it had made when it took that ratio
     std::chrono::steady_clock::time_point since; // when it took that ratio
   };
 
@@ -146,7 +146,7 @@ private:
   bool m_signalStarted = true;
   std::atomic_int m_playbackSpeed;           /* the playback speed (1 = normal) */
   std::atomic<float> m_tempo{1.0f}; /* the playback tempo (1.0 = normal) */
-  std::atomic_bool m_tempoIsCorrection{false}; /* the GUI shows normal speed through the tempo */
+  std::atomic<float> m_playingTempo{1.0f}; /* the playing stream's: 1.0 for a bitstream */
   bool m_isPlaying = false;
   bool m_isPaused = false;
   std::chrono::steady_clock::time_point m_pausedAt; /* when the streams paused, while they are */

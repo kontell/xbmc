@@ -1616,12 +1616,12 @@ void CVideoDatabase::UpdateTables(int iVersion)
     KODI::DATABASE::MIGRATION::StoreStreamLanguagesAsTagsV157(*this, *m_pDS, *m_pDS2);
   }
 
-  if (iVersion < 158)
+  if (iVersion < 159)
     m_pDS->exec("DELETE FROM tag_link WHERE media_type = 'episode' AND media_id NOT IN "
                 "(SELECT idEpisode FROM episode)");
 }
 
 int CVideoDatabase::GetSchemaVersion() const
 {
-  return 158;
+  return 159;
 }

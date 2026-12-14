@@ -61,19 +61,13 @@ public:
   std::string GetPlayerInfo() override;
   int GetAudioChannels() override;
 
-  double GetRateChangeDelay(bool toTempo) override
-  {
-    // a tempo has the audio follow the speed, a realtime stream's too, unless the display is the
-    // clock
-    const bool follows = m_rateFollowsSpeed || (toTempo && !m_displayClock);
-    return follows ? m_audioSink.GetRateChangeDelay() : 0.0;
-  }
-
   double GetCurrentPts() override
   {
     std::unique_lock lock(m_info_section);
     return m_info.pts;
   }
+
+  double GetRateChangeDelay() override { return m_audioSink.GetRateChangeDelay(); }
 
   bool IsStalled() const override { return m_stalled;  }
   bool IsPassthrough() const override;
@@ -94,14 +88,6 @@ protected:
   void SetSyncType(bool passthrough);
   //! A realtime stream's audio is decoded, to be resampled, unless the stream allows passthrough
   bool MustDecodeRealtime();
-  //! Whether the audio is resampled to the clock: with the display clock, and for a realtime
-  //! stream except at a tempo, when the audio is the clock as for any other stream.
-  bool ResampleToClock() const;
-  //! Whether a bitstream may be output as it is: not with the display clock, not for a
-  //! realtime stream that must be decoded, and not while a tempo is asked for.
-  bool AllowPassthrough();
-  //! Ask the stream for the playing rate when a tempo is in force and the audio is the clock.
-  void UpdateResampleRatio();
   //! Normal speed or a tempo: the audio is output and the clock follows it. Pause and
   //! trickplay are not.
   bool IsPlayingSpeed() const
@@ -124,22 +110,22 @@ protected:
   BitstreamStats m_audioStats;
 
   int m_speed;
-  bool m_speedIsTempo = false; // the speed is a tempo, not trickplay; kept through a pause
-  bool m_passthroughOffForTempo = false; // a tempo has the bitstream decoded
+  bool m_speedIsTempo = false; // a tempo other than normal speed, not trickplay; kept through a pause
   bool m_stalled;
   bool m_paused;
   IDVDStreamPlayer::ESyncState m_syncState;
   XbmcThreads::EndTime<> m_syncTimer;
 
   int m_synctype;
-  //! Whether a speed reaches the stream as a resample ratio (not with the display clock)
-  std::atomic<bool> m_rateFollowsSpeed{false};
-  //! "Sync playback to display", as it was when the stream was opened
-  std::atomic<bool> m_displayClock{false};
+  bool m_displayClock = false; // "Sync playback to display", as the stream was opened
+  bool m_tempoDecoded = false; // a realtime stream's bitstream is decoded for a tempo
   int m_prevsynctype;
 
   bool m_holdPending{false};
   double m_holdDelivered{0.0};
+  // the stream's details are to be told again, after this much audio for a sink made during play
+  bool m_infoPending{false};
+  double m_infoDelivered{0.0};
   //! Set by the player thread, taken by this one at the first frame of the playback
   std::atomic<bool> m_playbackStart{false};
 

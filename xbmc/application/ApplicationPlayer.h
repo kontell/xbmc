@@ -45,7 +45,7 @@ public:
   float GetPlayTempo() const;
   //! The tempo as the decimal it was set as, to the thousandth, for clients that compare it
   double GetPlayTempoDecimal() const;
-  // The tempo the GUI shows: the playback's, or normal speed while it is a correction
+  //! The tempo the GUI shows: the playback's, or through a correction the one before it
   float GetShownTempo() const;
   bool HasPlayer() const;
   bool OpenFile(const CFileItem& item, const CPlayerOptions& options,
@@ -57,6 +57,11 @@ public:
    */
   bool HasNextItem() const { return m_nextItem.pItem != nullptr; }
   void SetPlaySpeed(float speed);
+  /*!
+   * @brief Play at a tempo
+   * @param correction true for a tempo that corrects the position, as a sync client's does:
+   * the GUI goes on showing the tempo in force before it
+   */
   void SetTempo(float tempo, bool correction = false);
   void FrameAdvance(int frames);
 
@@ -238,6 +243,11 @@ public:
    * \copydoc IPlayer::IsTrayEmpty
    */
   bool IsTrayEmpty() const;
+
+  /*!
+   * \copydoc IPlayer::HasBezel
+   */
+  bool HasBezel() const;
 
 private:
   std::shared_ptr<const IPlayer> GetInternal() const;

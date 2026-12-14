@@ -493,7 +493,7 @@ bool CDataCacheCore::IsSeeking()
   return m_stateInfo.m_stateSeeking;
 }
 
-void CDataCacheCore::SetSpeed(float tempo, float speed, bool tempoIsCorrection)
+void CDataCacheCore::SetSpeed(float tempo, float speed)
 {
   std::unique_lock lock(m_stateSection);
 
@@ -506,8 +506,10 @@ void CDataCacheCore::SetSpeed(float tempo, float speed, bool tempoIsCorrection)
     m_timeInfo.m_timeStamp = std::chrono::steady_clock::now();
   }
 
+  // a tempo the player takes is shown, unless it is a correction
+  if (tempo != m_stateInfo.m_tempo && !m_stateInfo.m_tempoIsCorrection)
+    m_stateInfo.m_shownTempo = tempo;
   m_stateInfo.m_tempo = tempo;
-  m_stateInfo.m_tempoIsCorrection = tempoIsCorrection;
   m_stateInfo.m_speed = speed;
 }
 
@@ -525,11 +527,28 @@ float CDataCacheCore::GetTempo()
   return m_stateInfo.m_tempo;
 }
 
+void CDataCacheCore::SetTempoAsked(float tempo, bool correction)
+{
+  std::unique_lock lock(m_stateSection);
+
+  m_stateInfo.m_tempoIsCorrection = correction;
+  // the viewer's, at the tempo a correction plays at already: no change of tempo will show it
+  if (!correction && std::lround(tempo * 1000) == std::lround(m_stateInfo.m_tempo * 1000))
+    m_stateInfo.m_shownTempo = m_stateInfo.m_tempo;
+}
+
+bool CDataCacheCore::IsTempoCorrection()
+{
+  std::unique_lock lock(m_stateSection);
+
+  return m_stateInfo.m_tempoIsCorrection;
+}
+
 float CDataCacheCore::GetShownTempo()
 {
   std::unique_lock lock(m_stateSection);
 
-  return m_stateInfo.m_tempoIsCorrection ? 1.0f : m_stateInfo.m_tempo;
+  return m_stateInfo.m_shownTempo;
 }
 
 void CDataCacheCore::SetFrameAdvance(bool fa)
@@ -592,6 +611,7 @@ void CDataCacheCore::SetPlayTimes(
   std::unique_lock lock(m_stateSection);
   m_timeInfo.m_startTime = start;
   m_timeInfo.m_time = current;
+  m_timeInfo.m_timeStored = current;
   m_timeInfo.m_timeMin = min;
   m_timeInfo.m_timeMax = max;
   m_timeInfo.m_timeStamp =
@@ -622,11 +642,10 @@ int64_t CDataCacheCore::CurrentPlayTime() const
   const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
                            std::chrono::steady_clock::now() - m_timeInfo.m_timeStamp)
                            .count();
-  const int64_t offset =
-      std::clamp<int64_t>(std::llround(static_cast<double>(elapsed) * rate), -MAX_OFFSET_MS,
-                          MAX_OFFSET_MS);
-
-  int64_t time = m_timeInfo.m_time + offset;
+  // from the time the player stored: a change of rate banks time, and gives no more room
+  int64_t time = std::clamp<int64_t>(
+      m_timeInfo.m_time + std::llround(static_cast<double>(elapsed) * rate),
+      m_timeInfo.m_timeStored - MAX_OFFSET_MS, m_timeInfo.m_timeStored + MAX_OFFSET_MS);
   if (m_timeInfo.m_timeMax > m_timeInfo.m_timeMin)
     time = std::clamp(time, m_timeInfo.m_timeMin, m_timeInfo.m_timeMax);
 

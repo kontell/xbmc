@@ -1035,6 +1035,11 @@ bool CGUIMediaWindow::Update(const std::string &strDirectory, bool updateFilterP
   // Restore selected item from history
   RestoreSelectedItemFromHistory();
 
+  // The path the history holds for this listing, such as a library node opened by
+  // ActivateWindow(), stands for it and isn't a folder of its own to go back to
+  if (!URIUtils::PathEquals(path, m_vecItems->GetPath(), true) &&
+      URIUtils::PathEquals(m_history.GetParentPath(), path, true))
+    m_history.RemoveParentPath();
   m_history.AddPath(m_vecItems->GetPath(), m_strFilterPath);
 
   return true;
@@ -1355,14 +1360,10 @@ bool CGUIMediaWindow::GoParentFolder()
 
   const std::string currentPath = m_vecItems->GetPath();
   std::string parentPath = m_history.GetParentPath();
-  // Check if a) the current folder is on the stack more than once, (parent is
-  // often same as current), OR
-  // b) the parent is an xml file (happens when ActivateWindow() called with
-  // a node file) and so current path is the result of expanding the xml.
+  // Check if the current folder is on the stack more than once, (parent is
+  // often same as current).
   // Keep going until there's nothing left or they dont match anymore.
-  while (!parentPath.empty() &&
-         (URIUtils::PathEquals(parentPath, currentPath, true) ||
-          StringUtils::EndsWith(parentPath, ".xml/") || StringUtils::EndsWith(parentPath, ".xml")))
+  while (!parentPath.empty() && URIUtils::PathEquals(parentPath, currentPath, true))
   {
     m_history.RemoveParentPath();
     parentPath = m_history.GetParentPath();

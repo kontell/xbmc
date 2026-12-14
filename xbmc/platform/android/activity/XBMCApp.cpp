@@ -115,7 +115,6 @@
 #include <androidjni/View.h>
 #include <androidjni/Window.h>
 #include <androidjni/WindowManager.h>
-#include <androidjni/jutils-details.hpp>
 #include <crossguid/guid.hpp>
 #include <dlfcn.h>
 #include <jni.h>
@@ -1348,10 +1347,8 @@ void CXBMCApp::onReceive(CJNIIntent intent)
 
   if (action == CJNIIntent::ACTION_BATTERY_CHANGED)
   {
-    // BatteryManager.EXTRA_PRESENT; CJNIIntent has no getBooleanExtra()
-    const bool present =
-        jni::call_method<jboolean>(intent.get_raw(), "getBooleanExtra", "(Ljava/lang/String;Z)Z",
-                                   jni::jcast<jni::jhstring>(std::string("present")), JNI_TRUE);
+    // BatteryManager.EXTRA_PRESENT
+    const bool present = intent.getBooleanExtra("present", true);
     m_batteryLevel = present ? intent.getIntExtra("level", -1) : -1;
   }
   else if (action == CJNIIntent::ACTION_DREAMING_STOPPED)

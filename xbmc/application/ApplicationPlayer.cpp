@@ -627,7 +627,11 @@ void CApplicationPlayer::SetTempo(float tempo, bool correction)
 {
   std::shared_ptr<IPlayer> player = GetInternal();
   if (player)
-    player->SetTempo(tempo, correction);
+  {
+    // before the player takes the tempo: it reads this for what the GUI is shown
+    CServiceBroker::GetDataCacheCore().SetTempoAsked(tempo, correction);
+    player->SetTempo(tempo);
+  }
 }
 
 void CApplicationPlayer::FrameAdvance(int frames)
@@ -1098,11 +1102,8 @@ double CApplicationPlayer::GetPlayTempoDecimal() const
 
 float CApplicationPlayer::GetShownTempo() const
 {
-  std::shared_ptr<const IPlayer> player = GetInternal();
-  if (player)
-    return CDataCacheCore::GetInstance().GetShownTempo();
-  else
-    return 0;
+  const std::shared_ptr<const IPlayer> player = GetInternal();
+  return player ? CServiceBroker::GetDataCacheCore().GetShownTempo() : 0.0f;
 }
 
 bool CApplicationPlayer::SupportsTempo() const
@@ -1372,6 +1373,15 @@ bool CApplicationPlayer::IsTrayEmpty() const
   const std::shared_ptr<const IPlayer> player = GetInternal();
   if (player)
     return player->IsTrayEmpty();
+
+  return false;
+}
+
+bool CApplicationPlayer::HasBezel() const
+{
+  const std::shared_ptr<const IPlayer> player = GetInternal();
+  if (player)
+    return player->HasBezel();
 
   return false;
 }

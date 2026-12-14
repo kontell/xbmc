@@ -379,7 +379,7 @@ public:
   void SeekTime(int64_t iTime) override;
   bool SeekTimeRelative(int64_t iTime) override;
   void SetSpeed(float speed) override;
-  void SetTempo(float tempo, bool correction) override;
+  void SetTempo(float tempo) override;
   bool SupportsTempo() const override;
   void FrameAdvance(int frames) override;
   bool OnAction(const CAction &action) override;
@@ -455,6 +455,7 @@ protected:
   virtual void CreatePlayers();
   void DestroyPlayers();
 
+  virtual void Prepare();
   //! \brief Why presentation is suspended. While any is held, audio, video and the clock pause.
   enum class SuspendReason : unsigned
   {
@@ -475,8 +476,6 @@ protected:
   bool IsPresentationSuspended(SuspendReason reason) const;
   //! \brief Pause a stream player just opened if presentation is suspended, or start it.
   void SendPresentationState(IDVDStreamPlayer& player);
-
-  void Prepare();
   void ForgetSubtitleSelection();
   bool ShouldDeferSync(bool ready, std::chrono::steady_clock::time_point now);
   bool ShouldWaitForSync(std::chrono::steady_clock::time_point now);
@@ -493,6 +492,12 @@ protected:
   */
   void AdaptForcedSubtitles();
   bool CloseStream(CCurrentStream& current, bool bWaitForBuffers);
+
+  /** @brief Close the audio and video stream players before their shared resources are released. */
+  virtual void CloseStreamPlayers(bool waitForBuffers);
+
+  /** @brief Called before changing the selected audio or video stream. */
+  virtual void OnStreamChange() {}
 
   bool CheckIsCurrent(const CCurrentStream& current, CDemuxStream* stream, DemuxPacket* pkg);
   bool IsReplayedPacket(CDemuxStream* stream, DemuxPacket* packet);
@@ -547,9 +552,20 @@ protected:
   double GetQueueTime();
   CacheInfo GetCachingTimes();
 
-  void FlushBuffers(double pts, bool accurate, bool sync);
+  void FlushBuffers(double pts,
+                    bool accurate,
+                    bool sync,
+                    std::optional<double> seekPts = std::nullopt);
+  void SeekBuffers(double pts, bool accurate, bool sync);
 
-  void HandleMessages();
+  /** @brief Reset the audio/video players, optionally seeking to a target in DVD_TIME_BASE units. */
+  virtual void FlushStreamPlayers(bool sync, std::optional<double> seekPts);
+
+  /** @brief Seek the demuxer in milliseconds, allowing backends to request decoding preroll. */
+  virtual bool SeekDemuxer(double time, bool backwards, double* startpts);
+
+  /** @brief Process queued player commands, including commands enqueued by their handlers. */
+  virtual void HandleMessages();
   void HandlePlaySpeed();
   bool IsInMenuInternal() const;
   void SynchronizeDemuxer();
@@ -637,16 +653,13 @@ protected:
   {
     bool resumed{false};
     bool speedChanged{false};
-    bool shownAsSeek{false}; // the GUI's seek bar shows the change
   };
   // Callbacks to raise for a PLAYER_SETSPEED transition. Unpausing to normal or tempo
-  // speed is excluded because SetSpeed() already raises OnPlayBackResumed. A correction is
-  // announced and not shown: the viewer did not change the speed.
+  // speed is excluded because SetSpeed() already raises OnPlayBackResumed.
   static SpeedChangeNotifications GetSpeedChangeNotifications(int previousSpeed,
                                                               bool previousIsTempo,
                                                               int newSpeed,
-                                                              bool isTempo,
-                                                              bool isCorrection);
+                                                              bool isTempo);
   // The speed a tempo plays at: its own floor is 1/DVD_PLAYSPEED_NORMAL
   static int TempoToSpeed(float tempo);
 
@@ -696,11 +709,11 @@ protected:
 
   int m_playSpeed;
   bool m_playSpeedIsTempo = false; // m_playSpeed is a tempo, not trickplay
-  int m_streamPlayerSpeed;
   int m_speedBeforePause = DVD_PLAYSPEED_PAUSE; // the playing speed the paused audio was made at
+  int m_streamPlayerSpeed;
   int m_demuxerSpeed = DVD_PLAYSPEED_NORMAL;
   // since when the demuxer's reads have found the source with nothing to give, if they have
-  std::chrono::steady_clock::time_point m_sourceDrySince{};
+  std::optional<std::chrono::steady_clock::time_point> m_sourceDrySince;
   struct SSpeedState
   {
     double lastpts{0.0}; // holds last display pts during ff/rw operations

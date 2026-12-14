@@ -100,8 +100,7 @@ void CDVDClock::Pause(bool pause)
   if (pause && !m_paused)
   {
     // the last speed asked for is the one to resume at
-    if (!m_pendingSpeeds.empty())
-      SetSpeed(m_pendingSpeeds.back().speed);
+    TakeSpeedToCome();
 
     if (!m_pauseClock)
       m_speedAfterPause = m_systemFrequency * DVD_PLAYSPEED_NORMAL / m_systemUsed;
@@ -139,31 +138,42 @@ void CDVDClock::SetSpeed(int iSpeed)
   // this will sometimes be a little bit of due to rounding errors, ie clock might jump a bit when changing speed
   std::unique_lock lock(m_critSection);
 
-  CommitDueSpeed(m_videoRefClock->GetTime());
-  m_pendingSpeeds.clear();
+  const int64_t current = m_videoRefClock->GetTime();
+  CommitDueSpeed(m_pauseClock ? m_pauseClock : current);
 
   if (m_paused)
   {
+    m_pendingSpeeds.clear();
     m_speedAfterPause = iSpeed;
     return;
   }
 
   if (iSpeed == DVD_PLAYSPEED_PAUSE)
   {
+    // the changes still to come wait with the clock
     if (!m_pauseClock)
-      m_pauseClock = m_videoRefClock->GetTime();
+      m_pauseClock = current;
     return;
   }
 
-  int64_t current;
-  int64_t newfreq = m_systemFrequency * DVD_PLAYSPEED_NORMAL / iSpeed;
-
-  current = m_videoRefClock->GetTime();
   if (m_pauseClock)
   {
-    m_startClock += current - m_pauseClock;
+    const int64_t stood = current - m_pauseClock;
+    m_startClock += stood;
     m_pauseClock = 0;
+
+    // Resumed at the last speed it was to take, the clock goes on at the speed it stood at: the
+    // changes come due when it has run for the time that was left
+    if (!m_pendingSpeeds.empty() && m_pendingSpeeds.back().speed == iSpeed)
+    {
+      for (PendingSpeed& change : m_pendingSpeeds)
+        change.system += stood;
+      return;
+    }
   }
+  m_pendingSpeeds.clear();
+
+  int64_t newfreq = m_systemFrequency * DVD_PLAYSPEED_NORMAL / iSpeed;
 
   m_startClock = current - (int64_t)((double)(current - m_startClock) * newfreq / m_systemUsed);
   m_systemUsed = newfreq;
@@ -187,6 +197,21 @@ void CDVDClock::SetSpeedAt(int iSpeed, double absolute)
   while (!m_pendingSpeeds.empty() && m_pendingSpeeds.back().system >= at)
     m_pendingSpeeds.pop_back();
   m_pendingSpeeds.push_back({iSpeed, at, m_systemFrequency * DVD_PLAYSPEED_NORMAL / iSpeed});
+}
+
+void CDVDClock::TakeSpeedToCome()
+{
+  std::unique_lock lock(m_critSection);
+
+  const int64_t current = m_pauseClock ? m_pauseClock : m_videoRefClock->GetTime();
+  CommitDueSpeed(current);
+  if (m_pendingSpeeds.empty())
+    return;
+
+  PendingSpeed last = m_pendingSpeeds.back();
+  last.system = current;
+  m_pendingSpeeds.assign(1, last);
+  CommitDueSpeed(current);
 }
 
 void CDVDClock::CommitDueSpeed(int64_t system)
@@ -370,7 +395,7 @@ double CDVDClock::GetClockSpeed() const
 {
   std::unique_lock lock(m_critSection);
 
-  const int64_t current = m_videoRefClock->GetTime();
+  const int64_t current = m_pauseClock ? m_pauseClock : m_videoRefClock->GetTime();
   int64_t used = m_systemUsed;
   for (const PendingSpeed& change : m_pendingSpeeds)
   {
@@ -380,4 +405,13 @@ double CDVDClock::GetClockSpeed() const
   }
   double speed = (double)m_systemFrequency / used;
   return m_videoRefClock->GetSpeed() * speed + m_speedAdjust;
+}
+
+double CDVDClock::GetClockSpeedToCome() const
+{
+  std::unique_lock lock(m_critSection);
+
+  const int64_t used = m_pendingSpeeds.empty() ? m_systemUsed : m_pendingSpeeds.back().used;
+  return m_videoRefClock->GetSpeed() * (static_cast<double>(m_systemFrequency) / used) +
+         m_speedAdjust;
 }

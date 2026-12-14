@@ -743,8 +743,8 @@ constexpr std::array<InfoMap, 7> integer_bools = {{
 ///                  _boolean_,
 ///     @return **True** if player has tempo (i.e. is playing with a playback speed higher or
 ///     lower than normal playback speed)
-///     @note A tempo set as a correction (JSON-RPC `Player.SetTempo` with `correction`) is not
-///     one: it reads as normal playback speed here and in \ref Player_PlaySpeed "Player.PlaySpeed".
+///     @note A tempo set as a correction (JSON-RPC `Player.SetTempo` with `correction`) does not
+///     count: this and \ref Player_PlaySpeed "Player.PlaySpeed" go on reading the tempo before it.
 ///     <p><hr>
 ///     @skinning_v17 **[New Boolean Condition]** \link Player_IsTempo `Player.IsTempo`\endlink
 ///     <p>
@@ -754,7 +754,7 @@ constexpr std::array<InfoMap, 7> integer_bools = {{
 ///                  _string_,
 ///     @return The player playback speed with the format `%1.2f` (1.00 means normal
 ///     playback speed). While paused it is the tempo playback resumes at.
-///     @note For Tempo\, the default range is 0.80 - 1.50 (it can be changed
+///     @note For Tempo\, the default range is 0.80 - 3.00 (it can be changed
 ///     in advanced settings). If \ref Player_PlaySpeed "Player.PlaySpeed" returns a value different from 1.00
 ///     and \ref Player_IsTempo "Player.IsTempo" is false it means the player is in ff/rw mode.
 ///     <p>
@@ -4762,6 +4762,25 @@ constexpr std::array<InfoMap, 94> videoplayer = {{
 ///     @skinning_v22 **[New Boolean Condition]** \link RetroPlayer_EmptyTray `RetroPlayer.EmptyTray`\endlink
 ///     <p>
 ///   }
+///   \table_row3{   <b>`RetroPlayer.HasBezel`</b>,
+///                  \anchor RetroPlayer_HasBezel
+///                  _boolean_,
+///     @return **True** if the currently-playing game has a bezel with a window
+///     for the game\, **False** otherwise. The bezel is drawn only while it is
+///     enabled and the stretch mode and the game's shape suit its window.
+///     <p><hr>
+///     @skinning_v23 **[New Boolean Condition]** \link RetroPlayer_HasBezel `RetroPlayer.HasBezel`\endlink
+///     <p>
+///   }
+///   \table_row3{   <b>`RetroPlayer.BezelEnabled`</b>,
+///                  \anchor RetroPlayer_BezelEnabled
+///                  _boolean_,
+///     @return **True** if games are framed with their bezels\, **False** if
+///     bezels have been turned off with `PlayerControl(Bezel)`.
+///     <p><hr>
+///     @skinning_v23 **[New Boolean Condition]** \link RetroPlayer_BezelEnabled `RetroPlayer.BezelEnabled`\endlink
+///     <p>
+///   }
 ///   \table_row3{   <b>`RetroPlayer.VideoFilter`</b>,
 ///                  \anchor RetroPlayer_VideoFilter
 ///                  _string_,
@@ -4804,7 +4823,7 @@ constexpr std::array<InfoMap, 94> videoplayer = {{
 ///
 /// -----------------------------------------------------------------------------
 // clang-format off
-constexpr std::array<InfoMap, 31> retroplayer = {{
+constexpr std::array<InfoMap, 33> retroplayer = {{
     {"title", RETROPLAYER_TITLE},
     {"platform", RETROPLAYER_PLATFORM},
     {"genres", RETROPLAYER_GENRES},
@@ -4833,6 +4852,8 @@ constexpr std::array<InfoMap, 31> retroplayer = {{
     {"discejected", RETROPLAYER_DISC_EJECTED},
     {"disclabel", RETROPLAYER_DISC_LABEL},
     {"emptytray", RETROPLAYER_EMPTY_TRAY},
+    {"hasbezel", RETROPLAYER_HAS_BEZEL},
+    {"bezelenabled", RETROPLAYER_BEZEL_ENABLED},
     {"videofilter", RETROPLAYER_VIDEO_FILTER},
     {"stretchmode", RETROPLAYER_STRETCH_MODE},
     {"videorotation", RETROPLAYER_VIDEO_ROTATION},
@@ -12696,8 +12717,30 @@ void CGUIInfoManager::SetCurrentAlbumThumb(const std::string& thumbFileName)
   }
 }
 
+void CGUIInfoManager::PublishCurrentListItem()
+{
+  std::shared_ptr<CGUIListItem> item = GUIINFO::GetCurrentListItemLive(INFO::DEFAULT_CONTEXT);
+  std::unique_lock lock(m_publishedItemSection);
+  m_publishedItem.swap(item);
+  m_listItemPublished = true;
+}
+
+bool CGUIInfoManager::GetPublishedListItem(std::shared_ptr<CGUIListItem>& item) const
+{
+  std::unique_lock lock(m_publishedItemSection);
+  item = m_publishedItem;
+  return m_listItemPublished;
+}
+
 void CGUIInfoManager::Clear()
 {
+  {
+    std::shared_ptr<CGUIListItem> item;
+    std::unique_lock lock(m_publishedItemSection);
+    m_publishedItem.swap(item);
+    m_listItemPublished = false;
+  }
+
   std::unique_lock lock(m_critInfo);
   m_skinVariableStrings.clear();
 

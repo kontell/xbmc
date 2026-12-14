@@ -254,7 +254,7 @@ bool CPlayerGUIInfo::GetLabel(std::string& value,
       CDateTime time(CDateTime::GetCurrentDateTime());
       int playTimeRemaining = GetPlayTimeRemaining();
       float speed = m_appPlayer->GetPlaySpeed();
-      // a correction is over in seconds: the finish time keeps to normal speed through it
+      // a correction is over in seconds: the finish time does not follow it
       float tempo = m_appPlayer->GetShownTempo();
       if (speed == 1.0f)
         playTimeRemaining /= tempo;

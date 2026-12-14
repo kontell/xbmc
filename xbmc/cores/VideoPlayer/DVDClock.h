@@ -38,15 +38,20 @@ public:
   /*!
    * \brief Change speed at a later absolute time, for output that is heard later than it is
    * asked for. Changes still to come are taken in turn, each when it is due; one due no later
-   * than a change still to come takes its place, and a speed set now, a pause or a reset
-   * takes the place of them all.
+   * than a change still to come takes its place, and a speed set now or a reset takes the place
+   * of them all. A pause keeps them: resumed at the last of their speeds, the clock goes on at
+   * the speed it stood at, and they come due when it has run for the time that was left.
    */
   void SetSpeedAt(int iSpeed, double absolute);
+  //! Take the last speed set with SetSpeedAt() now: the output it was timed for is gone
+  void TakeSpeedToCome();
   void SetSpeedAdjust(double adjust);
   double GetSpeedAdjust() const;
 
   double GetClockSpeed()
       const; /**< get the current speed of the clock relative normal system time */
+  //! The speed once the changes set with SetSpeedAt() have come due
+  double GetClockSpeedToCome() const;
 
   /* tells clock at what framerate video is, to  *
    * allow it to adjust speed for a better match */

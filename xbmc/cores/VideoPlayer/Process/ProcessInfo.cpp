@@ -691,7 +691,7 @@ void CProcessInfo::SetSpeed(float speed)
   m_newSpeed = speed;
 
   if (m_dataCache)
-    m_dataCache->SetSpeed(m_newTempo, speed, m_tempoIsCorrection);
+    m_dataCache->SetSpeed(m_newTempo, speed);
 }
 
 void CProcessInfo::SetNewSpeed(float speed)
@@ -701,7 +701,7 @@ void CProcessInfo::SetNewSpeed(float speed)
   m_newSpeed = speed;
 
   if (m_dataCache)
-    m_dataCache->SetSpeed(m_tempo, speed, m_tempoIsCorrection);
+    m_dataCache->SetSpeed(m_tempo, speed);
 }
 
 float CProcessInfo::GetNewSpeed()
@@ -728,27 +728,38 @@ bool CProcessInfo::IsFrameAdvance()
   return m_frameAdvance;
 }
 
-void CProcessInfo::SetTempo(float tempo, bool correction)
+void CProcessInfo::SetTempo(float tempo)
 {
   std::unique_lock lock(m_stateSection);
 
   m_tempo = tempo;
   m_newTempo = tempo;
-  m_tempoIsCorrection = correction;
 
   if (m_dataCache)
-    m_dataCache->SetSpeed(tempo, m_newSpeed, correction);
+    m_dataCache->SetSpeed(tempo, m_newSpeed);
 }
 
-void CProcessInfo::SetNewTempo(float tempo, bool correction)
+void CProcessInfo::SetTempoIfNew(float tempo)
+{
+  std::unique_lock lock(m_stateSection);
+
+  if (tempo != m_newTempo)
+    return;
+
+  m_tempo = tempo;
+
+  if (m_dataCache)
+    m_dataCache->SetSpeed(tempo, m_newSpeed);
+}
+
+void CProcessInfo::SetNewTempo(float tempo)
 {
   std::unique_lock lock(m_stateSection);
 
   m_newTempo = tempo;
-  m_tempoIsCorrection = correction;
 
   if (m_dataCache)
-    m_dataCache->SetSpeed(tempo, m_speed, correction);
+    m_dataCache->SetSpeed(tempo, m_speed);
 }
 
 float CProcessInfo::GetNewTempo()
@@ -758,36 +769,49 @@ float CProcessInfo::GetNewTempo()
   return m_newTempo;
 }
 
-bool CProcessInfo::IsTempoCorrection()
-{
-  std::unique_lock lock(m_stateSection);
-
-  return m_tempoIsCorrection;
-}
-
 float CProcessInfo::MinTempoPlatform()
 {
+  // where the engine's atempo filter stops
   return 0.5f;
 }
 
 float CProcessInfo::MaxTempoPlatform()
 {
-  // FFmpeg's atempo filter goes to 100 and speech is still followed at 5. Video has to be
-  // decoded that much faster too; a platform that cannot narrows it here.
+  // The audio is followed well past this, the video has to be decoded that much faster too
   return 5.0f;
 }
 
 bool CProcessInfo::IsTempoAllowed(float tempo)
 {
-  // the platform's range, narrowed by the mintempo and maxtempo advanced settings
+  // the mintempo and maxtempo advanced settings set the range, within what the platform plays
   const auto settings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
   const float minTempo = std::max(MinTempoPlatform(), settings->m_minTempo);
   const float maxTempo = std::min(MaxTempoPlatform(), settings->m_maxTempo);
 
-  // both ends inclusive, with room for the float a 0.1 step lands on and nothing more: the audio
-  // cannot follow a clock set outside them
+  // room for the float a 0.1 step lands on and no more: the audio can't follow a clock set
+  // outside the range
   constexpr float rounding = 0.0005f;
+  {
+    std::unique_lock lock(m_stateSection);
+    if (m_maxTempoPlayer > 0.0f && tempo > m_maxTempoPlayer + rounding)
+      return false;
+  }
+
   return tempo >= minTempo - rounding && tempo <= maxTempo + rounding;
+}
+
+void CProcessInfo::SetMaxTempoPlayer(float tempo)
+{
+  std::unique_lock lock(m_stateSection);
+
+  // a player that replaces another sets its limit before the other gives its own up
+  if (tempo > 0.0f)
+  {
+    m_maxTempoPlayer = tempo;
+    ++m_maxTempoPlayers;
+  }
+  else if (m_maxTempoPlayers > 0 && --m_maxTempoPlayers == 0)
+    m_maxTempoPlayer = 0.0f;
 }
 
 unsigned int CProcessInfo::GetMaxPassthroughOffSyncDuration() const

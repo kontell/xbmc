@@ -28,7 +28,7 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/lib/Setting.h"
-#include "utils/BitstreamConverter.h"
+#include "utils/BitStream/BitstreamConverter.h"
 #include "utils/CPUInfo.h"
 #include "utils/StringUtils.h"
 #include "utils/TimeUtils.h"
@@ -1701,6 +1701,11 @@ int CDVDVideoCodecAndroidMediaCodec::GetOutputPicture(void)
 
   std::unique_lock<std::mutex> lock(m_queueMutex);
 
+  // The renderer is running out of pictures. A decoder with an input buffer free gets its next
+  // packet now: waiting for a picture first holds it to one frame at a time.
+  if ((m_codecControlFlags & DVD_CODEC_CTRL_HURRY) && !m_inputBuffers.empty())
+    timeout_us = 0;
+
   if (m_outputBuffers.empty() && timeout_us > 0)
   {
     m_queueCond.wait_for(lock, std::chrono::microseconds(timeout_us), [this]
@@ -1782,14 +1787,20 @@ int CDVDVideoCodecAndroidMediaCodec::GetOutputPicture(void)
 
     // MediaCodec can't skip only non-reference frames, so a picture the player asks us to drop
     // to catch up is dropped here. Its buffer goes back to the codec now instead of after it
-    // has been on screen, which lets a codec short of buffers decode ahead again.
-    if (m_codecControlFlags & DVD_CODEC_CTRL_DROP_ANY)
+    // has been on screen, which lets a codec short of buffers decode ahead again. Every fourth
+    // picture at least is shown: the player only learns that video has caught up from those.
+    constexpr int MAX_DROPS_IN_A_ROW = 3;
+    if ((m_codecControlFlags & DVD_CODEC_CTRL_DROP_ANY) && m_dropsInARow < MAX_DROPS_IN_A_ROW)
     {
       buffer->ReleaseOutputBuffer(false, 0);
       m_videobuffer.iFlags |= DVP_FLAG_DROPPED;
+      m_dropsInARow++;
     }
     else
+    {
       m_videobuffer.iFlags &= ~DVP_FLAG_DROPPED;
+      m_dropsInARow = 0;
+    }
 
     rtn = 1;
   }

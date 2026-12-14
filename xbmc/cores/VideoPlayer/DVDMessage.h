@@ -247,7 +247,6 @@ public:
   {
     int m_speed;
     bool m_isTempo;
-    // a tempo that corrects the position, which the GUI does not show
     bool m_isCorrection{false};
   };
 

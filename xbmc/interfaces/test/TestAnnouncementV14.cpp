@@ -95,6 +95,15 @@ TEST(TestAnnouncementV14, PlayerTransport)
              "time":{"hours":1,"milliseconds":4,"minutes":2,"seconds":3}}})");
 }
 
+TEST(TestAnnouncementV14, ATempoIsAnnouncedBesideTheSpeed)
+{
+  using namespace EVENT::PLAYER;
+  Expect(PlayerEvent{SpeedChanged{nullptr, 1, VIDEO, 1.5}}, "OnSpeedChanged",
+         R"({"player":{"playerid":1,"speed":1,"tempo":1.5}})");
+  Expect(PlayerEvent{Pause{nullptr, AUDIO, 1.25}}, "OnPause",
+         R"({"player":{"playerid":0,"speed":0,"tempo":1.25}})");
+}
+
 TEST(TestAnnouncementV14, PlayerStop)
 {
   using namespace EVENT::PLAYER;

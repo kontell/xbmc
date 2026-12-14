@@ -215,12 +215,7 @@ public:
    */
   virtual void SetTotalTime(int64_t time) { }
   virtual void SetSpeed(float speed) = 0;
-  /*!
-   \brief Play at a tempo, 1.0 for normal speed
-   \param correction true for a tempo that corrects the position, as a sync client's does: the
-   GUI shows the playback at normal speed through it
-   */
-  virtual void SetTempo(float tempo, bool correction) {}
+  virtual void SetTempo(float tempo) {}
   virtual bool SupportsTempo() const { return false; }
   virtual void FrameAdvance(int frames) {}
 
@@ -347,6 +342,14 @@ public:
    * selected or the currently playing item isn't disc-based
    */
   virtual bool IsTrayEmpty() const { return false; }
+
+  /*!
+   * \brief Check if the currently playing game has a bezel to frame it
+   *
+   * \return True if a bezel has loaded with a window for the game, false
+   * otherwise
+   */
+  virtual bool HasBezel() const { return false; }
 
   std::string m_name;
   std::string m_type;

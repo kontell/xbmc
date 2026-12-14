@@ -22,7 +22,7 @@ TEST(TestDataCacheCore, PlayTimeMovesOnBetweenStoresAtThePlayingRate)
 {
   CDataCacheCore cache;
   cache.SetSpeed(1.0f, 1.0f);
-  cache.SetPlayTimes(0, 10000, 0, 60000);
+  cache.SetPlayTimes(0, 10000, 0, 60000, true);
 
   std::this_thread::sleep_for(150ms);
 
@@ -35,7 +35,7 @@ TEST(TestDataCacheCore, PlayTimeMovesOnAtTheTempo)
 {
   CDataCacheCore cache;
   cache.SetSpeed(2.0f, 1.0f);
-  cache.SetPlayTimes(0, 10000, 0, 60000);
+  cache.SetPlayTimes(0, 10000, 0, 60000, true);
 
   std::this_thread::sleep_for(150ms);
 
@@ -49,7 +49,7 @@ TEST(TestDataCacheCore, PlayTimeMovesOnAtTheTrickplaySpeedWithATempoKept)
   CDataCacheCore cache;
   cache.SetSpeed(1.5f, 2.0f);
   const auto stored = std::chrono::steady_clock::now();
-  cache.SetPlayTimes(0, 10000, 0, 60000);
+  cache.SetPlayTimes(0, 10000, 0, 60000, true);
 
   std::this_thread::sleep_for(150ms);
 
@@ -66,7 +66,7 @@ TEST(TestDataCacheCore, PlayTimeHoldsWhilePaused)
 {
   CDataCacheCore cache;
   cache.SetSpeed(1.0f, 0.0f);
-  cache.SetPlayTimes(0, 10000, 0, 60000);
+  cache.SetPlayTimes(0, 10000, 0, 60000, true);
 
   std::this_thread::sleep_for(60ms);
 
@@ -77,7 +77,7 @@ TEST(TestDataCacheCore, PlayTimeHoldsWhileTheClockIsStopped)
 {
   CDataCacheCore cache;
   cache.SetSpeed(1.0f, 1.0f);
-  cache.SetPlayTimes(0, 10000, 0, 60000, false);
+  cache.SetPlayTimes(0, 10000, 0, 60000);
 
   std::this_thread::sleep_for(60ms);
 
@@ -88,7 +88,7 @@ TEST(TestDataCacheCore, PlayTimeKeepsItsPlaceWhenPaused)
 {
   CDataCacheCore cache;
   cache.SetSpeed(1.0f, 1.0f);
-  cache.SetPlayTimes(0, 10000, 0, 60000);
+  cache.SetPlayTimes(0, 10000, 0, 60000, true);
 
   std::this_thread::sleep_for(150ms);
   cache.SetSpeed(1.0f, 0.0f);
@@ -105,7 +105,7 @@ TEST(TestDataCacheCore, PlayTimeKeepsItsPlaceWhenTheTempoChanges)
 {
   CDataCacheCore cache;
   cache.SetSpeed(1.0f, 1.0f);
-  cache.SetPlayTimes(0, 10000, 0, 60000);
+  cache.SetPlayTimes(0, 10000, 0, 60000, true);
 
   std::this_thread::sleep_for(150ms);
   const int64_t before = cache.GetPlayTime();
@@ -120,11 +120,25 @@ TEST(TestDataCacheCore, PlayTimeKeepsItsPlaceWhenTheTempoChanges)
   EXPECT_GE(cache.GetPlayTime(), after + 190);
 }
 
+TEST(TestDataCacheCore, PlayTimeGetsNoMoreRoomFromAChangeOfRate)
+{
+  CDataCacheCore cache;
+  cache.SetSpeed(1.0f, 32.0f);
+  cache.SetPlayTimes(0, 10000, 0, 60000, true);
+
+  std::this_thread::sleep_for(60ms);
+  EXPECT_EQ(cache.GetPlayTime(), 11000);
+
+  cache.SetSpeed(1.0f, 16.0f);
+  std::this_thread::sleep_for(100ms);
+  EXPECT_EQ(cache.GetPlayTime(), 11000);
+}
+
 TEST(TestDataCacheCore, PlayTimeNeverRunsPastTheEnd)
 {
   CDataCacheCore cache;
   cache.SetSpeed(1.0f, 32.0f);
-  cache.SetPlayTimes(0, 59950, 0, 60000);
+  cache.SetPlayTimes(0, 59950, 0, 60000, true);
 
   std::this_thread::sleep_for(100ms);
 

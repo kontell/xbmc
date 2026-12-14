@@ -1285,7 +1285,7 @@ public class XBMCJsonRPC
   }
 
   /**
-   * @return the suggestions, null if they can't be read
+   * @return the suggestions, null if Kodi doesn't answer or its answer can't be read
    */
   public List<Media> getSuggestions()
   {
@@ -1295,8 +1295,10 @@ public class XBMCJsonRPC
     int categories = 0;
 
     JsonObject rep = request_object(RECOMMENDATION_MOVIES_JSON);
+    if (rep == null)
+      return null;
     JsonArray movies = new JsonArray();
-    if (rep != null && rep.has("result"))
+    if (rep.has("result"))
     {
       try
       {
@@ -1312,12 +1314,12 @@ public class XBMCJsonRPC
       } catch (Exception e) {
       }
     }
-    else
-      return null;
 
     rep = request_object(RECOMMENDATIONS_SHOWS_JSON);
+    if (rep == null)
+      return null;
     JsonArray tvshows = new JsonArray();
-    if (rep != null && rep.has("result"))
+    if (rep.has("result"))
     {
       try
       {
@@ -1333,12 +1335,12 @@ public class XBMCJsonRPC
       } catch (Exception e) {
       }
     }
-    else
-      return null;
 
     rep = request_object(RECOMMENDATIONS_ALBUMS_JSON);
+    if (rep == null)
+      return null;
     JsonArray albums = new JsonArray();
-    if (rep != null && rep.has("result"))
+    if (rep.has("result"))
     {
       try
       {
@@ -1354,8 +1356,6 @@ public class XBMCJsonRPC
       } catch (Exception e) {
       }
     }
-    else
-      return null;
 
     // distribution by the number of categories with data
     if (categories == 1)

@@ -171,16 +171,19 @@ public:
   */
   int64_t GetSeekOffSet() const;
 
-  /*!
-   * @brief Sets the playback's tempo and speed
-   * @param tempoIsCorrection true while the tempo corrects the position, as a sync client's
-   * does, and is not one the viewer chose
-   */
-  void SetSpeed(float tempo, float speed, bool tempoIsCorrection = false);
+  void SetSpeed(float tempo, float speed);
   float GetSpeed();
   float GetTempo();
   /*!
-   * @brief The tempo the GUI shows: the playback's, or normal speed while it is a correction
+   * @brief Tells of a tempo about to be asked of the player, and whether it is a correction of
+   * the position, as a sync client makes for a few seconds, and not one the viewer chose. The
+   * GUI goes on showing the tempo in force before a correction, until the player takes a tempo
+   * that is not one.
+   */
+  void SetTempoAsked(float tempo, bool correction);
+  bool IsTempoCorrection();
+  /*!
+   * @brief The tempo the GUI shows: the playback's, or through a correction the one before it
    */
   float GetShownTempo();
   void SetFrameAdvance(bool fa);
@@ -192,11 +195,10 @@ public:
   bool GetVideoRender();
   /*!
    * \brief Store the player's times
-   * \param moving whether the time moves on from here until the next store; false while the
-   * player's clock is stopped, as it is while the player buffers
+   * \param moving whether the time moves on from here until the next store, at the playing
+   * rate: for a player that stores the time of a clock that runs on between its stores
    */
-  void SetPlayTimes(
-      time_t start, int64_t current, int64_t min, int64_t max, bool moving = true);
+  void SetPlayTimes(time_t start, int64_t current, int64_t min, int64_t max, bool moving = false);
   void GetPlayTimes(time_t &start, int64_t &current, int64_t &min, int64_t &max);
 
   /*!
@@ -406,6 +408,7 @@ protected:
     bool m_renderVideoLayer{false};
     float m_tempo{1.0f};
     bool m_tempoIsCorrection{false};
+    float m_shownTempo{1.0f};
     float m_speed{1.0f};
     bool m_frameAdvance{false};
     /*! Time point of the last seek operation */
@@ -428,6 +431,8 @@ protected:
   {
     time_t m_startTime;
     int64_t m_time;
+    /*! The time the player stored: m_time moves on from it when the rate changes */
+    int64_t m_timeStored;
     int64_t m_timeMax;
     int64_t m_timeMin;
     /*! When m_time was stored */

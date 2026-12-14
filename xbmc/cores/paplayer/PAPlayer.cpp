@@ -220,7 +220,7 @@ bool PAPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options)
   // An item the listener chose plays at normal speed, as VideoPlayer's does; an item queued
   // after the playing one keeps the tempo.
   m_tempo = 1.0f;
-  m_tempoIsCorrection = false;
+  m_playingTempo = 1.0f;
   CDataCacheCore::GetInstance().SetSpeed(1.0f, m_playbackSpeed);
 
   if (m_streams.size() > 1 || !m_defaultCrossfadeMS || m_isPaused)
@@ -506,10 +506,12 @@ void PAPlayer::UpdateStreamInfoPlayNextAtFrame(StreamInfo *si, unsigned int cros
     int64_t streamTotalTime = si->m_decoder.TotalTime();
     if (si->m_endOffset)
       streamTotalTime = si->m_endOffset - si->m_startOffset;
-    if (streamTotalTime < crossFadingTime)
+    // the fades run in output time, in which the stream plays tempo times as much of itself
+    const int64_t fadeTime = std::llround(crossFadingTime * static_cast<double>(si->m_tempo));
+    if (streamTotalTime < fadeTime)
       si->m_playNextAtFrame = static_cast<int64_t>((streamTotalTime / 2) * si->m_audioFormat.m_sampleRate / 1000.0);
     else
-      si->m_playNextAtFrame = static_cast<int64_t>((streamTotalTime - crossFadingTime) * si->m_audioFormat.m_sampleRate / 1000.0);
+      si->m_playNextAtFrame = static_cast<int64_t>((streamTotalTime - fadeTime) * si->m_audioFormat.m_sampleRate / 1000.0);
   }
 }
 
@@ -766,8 +768,13 @@ inline void PAPlayer::ProcessStreams(double &freeBufferTime)
     if (!si->m_started)
       continue;
 
-    // is it time to prepare the next stream?
-    if (si->m_prepareNextAtFrame > 0 && !si->m_prepareTriggered && si->m_framesSent >= si->m_prepareNextAtFrame)
+    // is it time to prepare the next stream? Its time ahead of the end runs in output time, as the
+    // fade does: at a tempo it is that many times as much of the stream
+    const int tempoLead = static_cast<int>((TIME_TO_CACHE_NEXT_FILE + m_defaultCrossfadeMS) *
+                                           (si->m_tempo - 1.0f) * si->m_audioFormat.m_sampleRate /
+                                           1000.0f);
+    if (si->m_prepareNextAtFrame > 0 && !si->m_prepareTriggered &&
+        si->m_framesSent >= si->m_prepareNextAtFrame - tempoLead)
     {
       si->m_prepareTriggered = true;
       m_callback.OnQueueNextItem();
@@ -1051,29 +1058,29 @@ void PAPlayer::SetDynamicRangeCompression(long drc)
 
 }
 
-void PAPlayer::SetTempo(float tempo, bool correction)
+void PAPlayer::SetTempo(float tempo)
 {
   if (!(tempo >= MIN_TEMPO && tempo <= MAX_TEMPO))
     return;
 
   // three decimals: the player speed's own floor, and what the OSD rounds to
   tempo = std::round(tempo * 1000.0f) / 1000.0f;
-  const bool tempoChanged = tempo != m_tempo;
-  if (!tempoChanged && correction == m_tempoIsCorrection)
+  if (tempo == m_tempo)
     return;
 
-  CLog::Log(LOGDEBUG, "PAPlayer::SetTempo - {:.3f} to {:.3f}{}", m_tempo, tempo,
-            correction ? " (correction)" : "");
   m_tempo = tempo;
-  m_tempoIsCorrection = correction;
-  CDataCacheCore::GetInstance().SetSpeed(m_tempo, m_playbackSpeed, m_tempoIsCorrection);
-  // the viewer taking a correction's tempo over changes only what the GUI shows
-  if (!tempoChanged)
-    return;
 
   std::unique_lock lock(m_streamsLock);
   for (StreamInfo* si : m_streams)
     SetStreamTempo(si);
+
+  // the cross-fade into the next track runs in output time, so where it starts moves
+  if (m_currentStream && m_currentStream->m_playNextAtFrame > m_currentStream->m_framesSent)
+    UpdateStreamInfoPlayNextAtFrame(m_currentStream, m_upcomingCrossfadeMS);
+
+  // a bitstream plays as it is, whatever the player's tempo
+  m_playingTempo = m_currentStream ? m_currentStream->m_tempo : tempo;
+  CDataCacheCore::GetInstance().SetSpeed(m_playingTempo, m_playbackSpeed);
 
   m_signalSpeedChange = true;
 }
@@ -1109,7 +1116,14 @@ double PAPlayer::QueuedSeconds(StreamInfo& si) const
                      : std::chrono::steady_clock::now()};
   if (info.rr > 0.0 && info.rr != si.m_mixed.ratio)
   {
-    si.m_mixed.tempoBefore = 1.0 / si.m_mixed.ratio;
+    // What is left from the change before was made at that one's tempo: all that is held plays
+    // at the mean of the two
+    const double older{std::clamp(
+        si.m_mixed.heldBefore - std::chrono::duration<double>(now - si.m_mixed.since).count(), 0.0,
+        info.rateDelay)};
+    const double streamTime{older * si.m_mixed.tempoBefore +
+                            (info.rateDelay - older) / si.m_mixed.ratio};
+    si.m_mixed.tempoBefore = info.rateDelay > 0.0 ? streamTime / info.rateDelay : 1.0;
     si.m_mixed.heldBefore = info.rateDelay;
     si.m_mixed.ratio = info.rr;
     si.m_mixed.since = now;
@@ -1124,7 +1138,7 @@ double PAPlayer::QueuedSeconds(StreamInfo& si) const
 void PAPlayer::SetSpeed(float speed)
 {
   m_playbackSpeed = static_cast<int>(speed);
-  CDataCacheCore::GetInstance().SetSpeed(m_tempo, speed, m_tempoIsCorrection);
+  CDataCacheCore::GetInstance().SetSpeed(m_playingTempo, speed);
   if (m_playbackSpeed != 0 && m_isPaused)
   {
     m_isPaused = false;
@@ -1329,6 +1343,8 @@ void PAPlayer::UpdateGUIData(StreamInfo *si)
   m_playerGUIData.m_channelCount  = si->m_audioFormat.m_channelLayout.Count();
   m_playerGUIData.m_canSeek       = si->m_decoder.CanSeek();
   m_playerGUIData.m_canTempo = si->m_audioFormat.m_dataFormat != AE_FMT_RAW;
+  m_playingTempo = si->m_tempo;
+  CDataCacheCore::GetInstance().SetSpeed(m_playingTempo, m_playbackSpeed);
 
   const ICodec* codec = si->m_decoder.GetCodec();
 
