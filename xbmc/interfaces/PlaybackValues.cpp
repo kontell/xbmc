@@ -14,17 +14,17 @@
 namespace KODI::INTERFACES
 {
 
-void MillisecondsToTimeObject(int time, CVariant& result)
+void MillisecondsToTimeObject(int64_t time, CVariant& result)
 {
-  int ms = time % 1000;
+  const int64_t ms = time % 1000;
   result["milliseconds"] = ms;
   time = (time - ms) / 1000;
 
-  int s = time % 60;
+  const int64_t s = time % 60;
   result["seconds"] = s;
   time = (time - s) / 60;
 
-  int m = time % 60;
+  const int64_t m = time % 60;
   result["minutes"] = m;
   time = (time - m) / 60;
 
