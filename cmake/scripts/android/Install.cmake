@@ -53,6 +53,7 @@ set(package_files strings.xml
                   src/XBMCURIUtils.java
                   src/KodiDeepLinkActivity.java
                   src/RestartActivity.java
+                  src/ShutdownService.java
                   src/channels/SyncChannelJobService.java
                   src/channels/SyncProgramsJobService.java
                   src/channels/model/XBMCDatabase.java
