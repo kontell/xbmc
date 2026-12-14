@@ -751,6 +751,7 @@
       "partymode",
       "speed",
       "time",
+      "presentationtime",
       "percentage",
       "totaltime",
       "playlistid",
@@ -789,6 +790,17 @@
       },
       "time": {
         "$ref": "#/$defs/Global.Time"
+      },
+      "presentationtime": {
+        "description": "The position on the stream's own clock: the presentation timestamp the container carries, which every player of the same broadcast or live stream shares, where time counts from the start of this playback. Null when the player cannot tell.",
+        "anyOf": [
+          {
+            "type": "null"
+          },
+          {
+            "$ref": "#/$defs/Global.Time"
+          }
+        ]
       },
       "percentage": {
         "$ref": "#/$defs/Player.Position.Percentage"
