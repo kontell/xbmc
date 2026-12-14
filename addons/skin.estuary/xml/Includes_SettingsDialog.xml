@@ -241,6 +241,13 @@
 			<onclick>Addon.OpenSettings($INFO[Skin.String(LyricScript_Path)])</onclick>
 			<visible>!String.IsEmpty(Skin.String(LyricScript_Path))</visible>
 		</control>
+		<control type="button" id="22108">
+			<include>DialogSettingButton</include>
+			<label>$LOCALIZE[31142]</label>
+			<onclick>Dialog.Close(1101)</onclick>
+			<onclick>ActivateWindow(1110)</onclick>
+			<visible>Player.TempoEnabled</visible>
+		</control>
 	</include>
 	<include name="SettingsDialogMovieWidgetsContent">
 		<control type="radiobutton" id="22101">
