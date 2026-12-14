@@ -66,6 +66,8 @@ public:
     return m_info.pts;
   }
 
+  double GetRateChangeDelay() override { return m_audioSink.GetRateChangeDelay(); }
+
   bool IsStalled() const override { return m_stalled;  }
   bool IsPassthrough() const override;
   void OnPlaybackStart() override { m_playbackStart = true; }

@@ -172,6 +172,7 @@ void CEngineStats::AddStream(unsigned int streamid)
   StreamStats stream;
   stream.m_streamId = streamid;
   stream.m_bufferedTime = 0;
+  stream.m_rateTime = 0;
   stream.m_resampleRatio = 1.0;
   stream.m_syncError = 0;
   stream.m_syncState = CAESyncInfo::AESyncState::SYNC_OFF;
@@ -204,10 +205,12 @@ void CEngineStats::UpdateStream(CActiveAEStream *stream)
       {
         str.m_resampleRatio = stream->m_processingBuffers->GetRR();
         delay += stream->m_processingBuffers->GetDelay();
+        str.m_rateTime = static_cast<double>(stream->m_processingBuffers->GetRateDelay());
       }
       else
       {
         str.m_resampleRatio = 1.0;
+        str.m_rateTime = 0;
       }
 
       std::unique_lock lock(stream->m_statsLock);
@@ -269,6 +272,7 @@ void CEngineStats::GetSyncInfo(CAESyncInfo& info, CActiveAEStream *stream)
     if (str.m_streamId == stream->m_id)
     {
       std::unique_lock lock(stream->m_statsLock);
+      info.rateDelay = status.GetDelay() + str.m_rateTime;
       float buffertime = static_cast<float>(str.m_bufferedTime) + stream->m_bufferedTime;
       status.delay += static_cast<double>(buffertime) * str.m_resampleRatio;
       info.delay = status.GetDelay();
@@ -2198,6 +2202,17 @@ bool CActiveAE::RunStages()
           CActiveAEStream::RatioForSpeed((*it)->GetForwardClockSpeed(), 0.0),
           m_settings.atempoThreshold);
 
+    // Follow a change of the clock's speed, eg. of the tempo, right away rather than at the next
+    // error check, audio would play at the old speed until then. Before the input is processed,
+    // so that none of it is still made at the old speed.
+    if ((*it)->m_processingBuffers && (*it)->m_resampleMode && (*it)->m_pClock &&
+        (*it)->m_syncState == CAESyncInfo::AESyncState::SYNC_INSYNC &&
+        fabs((*it)->GetForwardClockSpeed() / (*it)->m_clockSpeed - 1.0) > 0.01)
+    {
+      (*it)->m_resampleIntegral = 0;
+      (*it)->m_processingBuffers->SetRR((*it)->CalcResampleRatio(0.0), m_settings.atempoThreshold);
+    }
+
     if ((*it)->m_processingBuffers && !(*it)->m_paused)
       busy = (*it)->m_processingBuffers->ProcessBuffers();
 
@@ -2729,15 +2744,6 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
 
   if (!stream->m_pClock)
     return ret;
-
-  // Follow a change of the clock's speed, eg. of the tempo, right away rather than at the next
-  // error check, audio would play at the old speed until then
-  if (stream->m_resampleMode && stream->m_syncState == CAESyncInfo::AESyncState::SYNC_INSYNC &&
-      fabs(stream->GetForwardClockSpeed() / stream->m_clockSpeed - 1.0) > 0.01)
-  {
-    stream->m_resampleIntegral = 0;
-    stream->m_processingBuffers->SetRR(stream->CalcResampleRatio(0.0), m_settings.atempoThreshold);
-  }
 
   if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_START)
   {

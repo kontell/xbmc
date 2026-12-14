@@ -3795,10 +3795,38 @@ void CVideoPlayer::HandleMessages()
 
       m_processInfo->SetFrameAdvance(false);
 
+      // A change between playing speeds reaches the audio as a resample ratio, which the audio
+      // already made does not take: the clock changes speed when the audio at the new ratio is
+      // heard, so that the picture keeps to the sound. A pause keeps that audio for the resume.
+      const bool resuming = m_playSpeed == DVD_PLAYSPEED_PAUSE;
+      const int heldSpeed = resuming ? m_speedBeforePause : m_playSpeed;
+      const bool playingBefore = heldSpeed != DVD_PLAYSPEED_PAUSE && !wasFFRW;
+      const bool playingAfter = speed == DVD_PLAYSPEED_NORMAL || isTempoSpeed;
+      const double rateDelay = playingBefore && playingAfter && speed != heldSpeed
+                                   ? m_VideoPlayerAudio->GetRateChangeDelay()
+                                   : 0.0;
+      // the speed the clock already runs at, or is to take, leaves it alone
+      const bool repeated = speed == m_playSpeed && m_streamPlayerSpeed == speed;
+
+      CLog::Log(LOGDEBUG, "CVideoPlayer::HandleMessages - speed {} to {}, clock {}", m_playSpeed,
+                speed,
+                repeated          ? "unchanged"
+                : rateDelay > 0.0 ? StringUtils::Format("in {} ms", DVD_TIME_TO_MSEC(rateDelay))
+                                  : "now");
+
+      if (speed == DVD_PLAYSPEED_PAUSE && !resuming)
+        m_speedBeforePause = wasFFRW ? DVD_PLAYSPEED_PAUSE : m_playSpeed;
       m_playSpeed = speed;
 
       m_caching = CACHESTATE_DONE;
-      m_clock.SetSpeed(speed);
+      if (rateDelay > 0.0)
+      {
+        if (resuming)
+          m_clock.SetSpeed(heldSpeed);
+        m_clock.SetSpeedAt(speed, m_clock.GetAbsoluteClock() + rateDelay);
+      }
+      else if (!repeated)
+        m_clock.SetSpeed(speed);
       m_VideoPlayerAudio->SetSpeed(speed);
       m_VideoPlayerVideo->SetSpeed(speed);
       m_streamPlayerSpeed = speed;
@@ -5128,6 +5156,9 @@ void CVideoPlayer::FlushBuffers(const double pts,
   m_VideoPlayerTeletext->Flush();
   m_VideoPlayerRadioRDS->Flush();
   m_VideoPlayerAudioID3->Flush();
+
+  // the audio a change of the clock's speed was timed for is gone
+  m_clock.TakeSpeedToCome();
 
   // drop queued pre-seek frames to avoid starving RenderManager's buffer pool so post-seek overlays/subtitles do not get dropped
   if (sync)
