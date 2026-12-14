@@ -115,7 +115,10 @@ public:
                           AEQuality quality,
                           float sublevel);
   bool HasInputLevel(int level);
+  // in the stream's own time
   float GetDelay();
+  // in output seconds, what has taken the ratio and is not yet mixed
+  float GetRateDelay();
   void Flush();
   void SetDrain(bool drain);
   bool IsDrained();
@@ -278,6 +281,7 @@ protected:
   //! Set by CActiveAE when it reinitialises the sink under this stream.
   std::atomic<bool> m_sinkFormatChanged{false};
   bool m_forceResampler;
+  bool m_realtime{false};
   IAEClockCallback *m_pClock;
   CSyncError m_syncError;
   double m_lastSyncError;

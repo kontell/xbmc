@@ -172,6 +172,7 @@ void CEngineStats::AddStream(unsigned int streamid)
   StreamStats stream;
   stream.m_streamId = streamid;
   stream.m_bufferedTime = 0;
+  stream.m_rateTime = 0;
   stream.m_resampleRatio = 1.0;
   stream.m_syncError = 0;
   stream.m_syncState = CAESyncInfo::AESyncState::SYNC_OFF;
@@ -204,10 +205,12 @@ void CEngineStats::UpdateStream(CActiveAEStream *stream)
       {
         str.m_resampleRatio = stream->m_processingBuffers->GetRR();
         delay += stream->m_processingBuffers->GetDelay();
+        str.m_rateTime = static_cast<double>(stream->m_processingBuffers->GetRateDelay());
       }
       else
       {
         str.m_resampleRatio = 1.0;
+        str.m_rateTime = 0;
       }
 
       std::unique_lock lock(stream->m_statsLock);
@@ -269,6 +272,7 @@ void CEngineStats::GetSyncInfo(CAESyncInfo& info, CActiveAEStream *stream)
     if (str.m_streamId == stream->m_id)
     {
       std::unique_lock lock(stream->m_statsLock);
+      info.rateDelay = status.GetDelay() + str.m_rateTime;
       float buffertime = static_cast<float>(str.m_bufferedTime) + stream->m_bufferedTime;
       status.delay += static_cast<double>(buffertime) * str.m_resampleRatio;
       info.delay = status.GetDelay();
@@ -484,6 +488,14 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           {
             par->stream->m_resampleMode = par->parameter.int_par;
             par->stream->m_resampleIntegral = 0.0;
+            // resampling to the clock needs a resampler, which a stream that started out
+            // without the mode may not have
+            if (par->parameter.int_par && !par->stream->m_forceResampler)
+            {
+              par->stream->m_forceResampler = true;
+              if (par->stream->m_processingBuffers)
+                par->stream->m_processingBuffers->ForceResampler(true);
+            }
           }
           ConfigureLowLatency();
           return;
@@ -879,6 +891,12 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           par = reinterpret_cast<MsgStreamParameter*>(msg->data);
           if (par->stream->m_processingBuffers)
           {
+            // a ratio within the atempo threshold is the resampler's to play
+            if (par->parameter.double_par != 1.0 && !par->stream->m_forceResampler)
+            {
+              par->stream->m_forceResampler = true;
+              par->stream->m_processingBuffers->ForceResampler(true);
+            }
             par->stream->m_processingBuffers->SetRR(par->parameter.double_par, m_settings.atempoThreshold);
           }
           return;
@@ -1693,6 +1711,9 @@ CActiveAEStream* CActiveAE::CreateStream(MsgStreamNew *streamMsg)
   if (streamMsg->options & AESTREAM_FORCE_RESAMPLE)
     stream->m_forceResampler = true;
 
+  if (streamMsg->options & AESTREAM_REALTIME)
+    stream->m_realtime = true;
+
   stream->m_pClock = streamMsg->clock;
 
   m_streams.push_back(stream);
@@ -1765,6 +1786,9 @@ void CActiveAE::SFlushStream(CActiveAEStream *stream)
   if (m_streams.size() == 1)
   {
     FlushEngine(true);
+    // Fed just in time, the sink may not time out and pad
+    if (stream->m_realtime)
+      m_stats.SetSinkStarved(true);
   }
 
   m_stats.UpdateStream(stream);
@@ -2331,6 +2355,7 @@ bool CActiveAE::RunStages()
     if (m_mode != MODE_RAW)
     {
       CSampleBuffer *out = NULL;
+      const bool sinkStarved = m_stats.IsSinkStarved();
       if (!m_sounds_playing.empty() && m_streams.empty())
       {
         if (m_silenceBuffers && !m_silenceBuffers->m_freeSamples.empty())
@@ -2369,6 +2394,21 @@ bool CActiveAE::RunStages()
         {
           CSampleBuffer *tmp = SyncStream(*it);
           m_stats.UpdateStream(*it);
+
+          // A real-time stream can't catch up on the sink's silence, so it gets a period of lead
+          if (!tmp && !out && (*it)->m_realtime && sinkStarved && m_silenceBuffers &&
+              !m_silenceBuffers->m_freeSamples.empty())
+          {
+            tmp = m_silenceBuffers->GetFreeBuffer();
+            for (int i = 0; i < tmp->pkt->planes; i++)
+              memset(tmp->pkt->data[i], 0, tmp->pkt->linesize);
+            tmp->pkt->nb_samples = tmp->pkt->max_nb_samples;
+            tmp->pkt->pause_burst_ms = 0;
+            CLog::Log(LOGDEBUG,
+                      "ActiveAE - sink starved, {} ms of silence ahead of real-time stream {}",
+                      tmp->pkt->nb_samples * 1000 / tmp->pkt->config.sample_rate, (*it)->m_id);
+          }
+
           if (tmp)
           {
             if (!out)
@@ -2637,6 +2677,8 @@ bool CActiveAE::RunStages()
         int samples = (m_mode == MODE_TRANSCODE) ? 1 : out->pkt->nb_samples;
         m_stats.AddSamples(samples, m_streams, out->mediaSpeed);
         m_sinkBuffers->m_inputSamples.push_back(out);
+        if (sinkStarved)
+          m_stats.SetSinkStarved(false);
       }
     }
     // pass through

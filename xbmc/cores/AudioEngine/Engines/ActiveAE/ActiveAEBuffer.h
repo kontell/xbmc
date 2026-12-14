@@ -130,6 +130,7 @@ public:
   bool Create(unsigned int totaltime) override;
   bool ProcessBuffers();
   float GetDelay();
+  float GetRateDelay();
   void Flush();
   void SetTempo(float tempo);
   float GetTempo() const;
@@ -147,6 +148,8 @@ protected:
   bool m_drain;
   bool m_changeFilter;
   float m_tempo;
+  // The tempo the filter has: m_tempo, once what it held at the last one has drained
+  float m_filterTempo = 1.0f;
   int64_t m_lastSamplePts = 0;
   // Speed the last input was produced at
   double m_inputSpeed = 1.0;

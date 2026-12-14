@@ -32,6 +32,7 @@
 #include "video/Bookmark.h"
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <mutex>
 
@@ -41,6 +42,11 @@ using namespace std::chrono_literals;
 #define TIME_TO_CACHE_NEXT_FILE 5000 /* 5 seconds before end of song, start caching the next song */
 #define FAST_XFADE_TIME           80 /* 80 milliseconds */
 #define MAX_SKIP_XFADE_TIME     2000 /* max 2 seconds crossfade on track skip */
+
+// The tempo a listener can ask for. FFmpeg's atempo filter takes 0.5 to 100; speech is
+// still followed at 5x, and the OSD steps by 0.1.
+constexpr float MIN_TEMPO = 0.5f;
+constexpr float MAX_TEMPO = 5.0f;
 
 // PAP: Psycho-acoustic Audio Player
 // Supporting all open  audio codec standards.
@@ -209,11 +215,18 @@ bool PAPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options)
 
   m_requestedAudioStream = -1;
 
+  // An item the listener chose plays at normal speed, as VideoPlayer's does; an item queued
+  // after the playing one keeps the tempo.
+  m_tempo = 1.0f;
+  m_playingTempo = 1.0f;
+  CDataCacheCore::GetInstance().SetSpeed(1.0f, m_playbackSpeed);
+
   if (m_streams.size() > 1 || !m_defaultCrossfadeMS || m_isPaused)
   {
     CloseAllStreams(!m_isPaused);
     StopThread();
     m_isPaused = false; // Make sure to reset the pause state
+    m_pausedAt = {};
   }
 
   {
@@ -454,6 +467,9 @@ bool PAPlayer::QueueNextFileEx(const CFileItem &file, bool fadeIn)
 
   /* add the stream to the list */
   std::unique_lock lock(m_streamsLock);
+  // SetTempo() reaches only the streams in the list
+  if (si->m_tempo != m_tempo)
+    SetStreamTempo(si);
   m_streams.push_back(si);
   //update the current stream to start playing the next track at the correct frame.
   UpdateStreamInfoPlayNextAtFrame(m_currentStream, m_upcomingCrossfadeMS);
@@ -469,10 +485,13 @@ void PAPlayer::UpdateStreamInfoPlayNextAtFrame(StreamInfo *si, unsigned int cros
     int64_t streamTotalTime = si->m_decoder.TotalTime();
     if (si->m_endOffset)
       streamTotalTime = si->m_endOffset - si->m_startOffset;
-    if (streamTotalTime < crossFadingTime)
+    // the fades run in output time, in which the stream plays tempo times as much of itself
+    const int64_t fadeTime = std::llround(crossFadingTime * static_cast<double>(si->m_tempo));
+    if (streamTotalTime < fadeTime)
       si->m_playNextAtFrame = (int)((streamTotalTime / 2) * si->m_audioFormat.m_sampleRate / 1000.0f);
     else
-      si->m_playNextAtFrame = (int)((streamTotalTime - crossFadingTime) * si->m_audioFormat.m_sampleRate / 1000.0f);
+      si->m_playNextAtFrame =
+          (int)((streamTotalTime - fadeTime) * si->m_audioFormat.m_sampleRate / 1000.0f);
   }
 }
 
@@ -507,6 +526,8 @@ inline bool PAPlayer::PrepareStream(StreamInfo *si)
   else
     // Clipping protection (when enabled in AE) by audio limiting, applied just where needed
     si->m_stream->SetAmplification(gain);
+
+  SetStreamTempo(si);
 
   /* if its not the first stream and crossfade is not enabled */
   if (m_currentStream && m_currentStream != si && !m_upcomingCrossfadeMS)
@@ -727,8 +748,13 @@ inline void PAPlayer::ProcessStreams(double &freeBufferTime)
     if (!si->m_started)
       continue;
 
-    // is it time to prepare the next stream?
-    if (si->m_prepareNextAtFrame > 0 && !si->m_prepareTriggered && si->m_framesSent >= si->m_prepareNextAtFrame)
+    // is it time to prepare the next stream? Its time ahead of the end runs in output time, as the
+    // fade does: at a tempo it is that many times as much of the stream
+    const int tempoLead = static_cast<int>((TIME_TO_CACHE_NEXT_FILE + m_defaultCrossfadeMS) *
+                                           (si->m_tempo - 1.0f) * si->m_audioFormat.m_sampleRate /
+                                           1000.0f);
+    if (si->m_prepareNextAtFrame > 0 && !si->m_prepareTriggered &&
+        si->m_framesSent >= si->m_prepareNextAtFrame - tempoLead)
     {
       si->m_prepareTriggered = true;
       m_callback.OnQueueNextItem();
@@ -993,13 +1019,97 @@ void PAPlayer::SetDynamicRangeCompression(long drc)
 
 }
 
+void PAPlayer::SetTempo(float tempo)
+{
+  if (!(tempo >= MIN_TEMPO && tempo <= MAX_TEMPO))
+    return;
+
+  // three decimals: the player speed's own floor, and what the OSD rounds to
+  tempo = std::round(tempo * 1000.0f) / 1000.0f;
+  if (tempo == m_tempo)
+    return;
+
+  m_tempo = tempo;
+
+  std::unique_lock lock(m_streamsLock);
+  for (StreamInfo* si : m_streams)
+    SetStreamTempo(si);
+
+  // the cross-fade into the next track runs in output time, so where it starts moves
+  if (m_currentStream && m_currentStream->m_playNextAtFrame > m_currentStream->m_framesSent)
+    UpdateStreamInfoPlayNextAtFrame(m_currentStream, m_upcomingCrossfadeMS);
+
+  // a bitstream plays as it is, whatever the player's tempo
+  m_playingTempo = m_currentStream ? m_currentStream->m_tempo : tempo;
+  CDataCacheCore::GetInstance().SetSpeed(m_playingTempo, m_playbackSpeed);
+
+  m_signalSpeedChange = true;
+}
+
+bool PAPlayer::SupportsTempo() const
+{
+  return m_playerGUIData.m_canTempo;
+}
+
+void PAPlayer::SetStreamTempo(StreamInfo* si) const
+{
+  // a bitstream cannot be stretched: it plays as it is, and SupportsTempo() says so
+  if (si->m_audioFormat.m_dataFormat == AE_FMT_RAW)
+  {
+    si->m_tempo = 1.0f;
+    return;
+  }
+
+  si->m_tempo = m_tempo;
+  if (si->m_stream)
+    si->m_stream->SetResampleRatio(1.0 / static_cast<double>(si->m_tempo));
+}
+
+double PAPlayer::QueuedSeconds(StreamInfo& si) const
+{
+  if (!si.m_stream)
+    return 0.0;
+
+  const CAESyncInfo info{si.m_stream->GetSyncInfo()};
+  // nothing the engine holds plays while the streams are paused
+  const auto now{m_pausedAt != std::chrono::steady_clock::time_point{}
+                     ? m_pausedAt
+                     : std::chrono::steady_clock::now()};
+  if (info.rr > 0.0 && info.rr != si.m_mixed.ratio)
+  {
+    // What is left from the change before was made at that one's tempo: all that is held plays
+    // at the mean of the two
+    const double older{std::clamp(
+        si.m_mixed.heldBefore - std::chrono::duration<double>(now - si.m_mixed.since).count(), 0.0,
+        info.rateDelay)};
+    const double streamTime{older * si.m_mixed.tempoBefore +
+                            (info.rateDelay - older) / si.m_mixed.ratio};
+    si.m_mixed.tempoBefore = info.rateDelay > 0.0 ? streamTime / info.rateDelay : 1.0;
+    si.m_mixed.heldBefore = info.rateDelay;
+    si.m_mixed.ratio = info.rr;
+    si.m_mixed.since = now;
+  }
+
+  // What the engine had made when it took the ratio plays first, and as fast as it plays
+  const double elapsed{std::chrono::duration<double>(now - si.m_mixed.since).count()};
+  const double before{std::clamp(si.m_mixed.heldBefore - elapsed, 0.0, info.delay)};
+  return (info.delay - before) / si.m_mixed.ratio + before * si.m_mixed.tempoBefore;
+}
+
 void PAPlayer::SetSpeed(float speed)
 {
   m_playbackSpeed = static_cast<int>(speed);
-  CDataCacheCore::GetInstance().SetSpeed(1.0, speed);
+  CDataCacheCore::GetInstance().SetSpeed(m_playingTempo, speed);
   if (m_playbackSpeed != 0 && m_isPaused)
   {
     m_isPaused = false;
+    {
+      std::unique_lock lock(m_streamsLock);
+      const auto paused{std::chrono::steady_clock::now() - m_pausedAt};
+      for (StreamInfo* si : m_streams)
+        si->m_mixed.since += paused;
+      m_pausedAt = {};
+    }
     SoftStart();
     m_callback.OnPlayBackResumed();
   }
@@ -1007,6 +1117,10 @@ void PAPlayer::SetSpeed(float speed)
   {
     m_isPaused = true;
     SoftStop(true, false);
+    {
+      std::unique_lock lock(m_streamsLock);
+      m_pausedAt = std::chrono::steady_clock::now();
+    }
     m_callback.OnPlayBackPaused();
   }
   m_signalSpeedChange = true;
@@ -1019,8 +1133,7 @@ int64_t PAPlayer::GetTimeInternal()
     return 0;
 
   double time = ((double)m_currentStream->m_framesSent / (double)m_currentStream->m_audioFormat.m_sampleRate);
-  if (m_currentStream->m_stream)
-    time -= m_currentStream->m_stream->GetDelay();
+  time -= QueuedSeconds(*m_currentStream);
   time = time * 1000.0;
 
   m_playerGUIData.m_time = (int64_t)time; //update for GUI
@@ -1050,9 +1163,8 @@ bool PAPlayer::SetTimeInternal(int64_t time)
     return false;
 
   m_currentStream->m_framesSent = time / 1000 * m_currentStream->m_audioFormat.m_sampleRate;
-
-  if (m_currentStream->m_stream)
-    m_currentStream->m_framesSent += m_currentStream->m_stream->GetDelay() * m_currentStream->m_audioFormat.m_sampleRate;
+  m_currentStream->m_framesSent +=
+      QueuedSeconds(*m_currentStream) * m_currentStream->m_audioFormat.m_sampleRate;
 
   return true;
 }
@@ -1187,6 +1299,9 @@ void PAPlayer::UpdateGUIData(StreamInfo *si)
   m_playerGUIData.m_sampleRate    = si->m_audioFormat.m_sampleRate;
   m_playerGUIData.m_channelCount  = si->m_audioFormat.m_channelLayout.Count();
   m_playerGUIData.m_canSeek       = si->m_decoder.CanSeek();
+  m_playerGUIData.m_canTempo = si->m_audioFormat.m_dataFormat != AE_FMT_RAW;
+  m_playingTempo = si->m_tempo;
+  CDataCacheCore::GetInstance().SetSpeed(m_playingTempo, m_playbackSpeed);
 
   const ICodec* codec = si->m_decoder.GetCodec();
 
@@ -1223,9 +1338,7 @@ void PAPlayer::CloseFileCB(StreamInfo &si)
   bookmark.totalTimeInSeconds = total / 1000;
   bookmark.timeInSeconds = (static_cast<double>(si.m_framesSent) /
                             static_cast<double>(si.m_audioFormat.m_sampleRate));
-
-  if (si.m_stream)
-    bookmark.timeInSeconds -= si.m_stream->GetDelay();
+  bookmark.timeInSeconds -= QueuedSeconds(si);
   bookmark.player = m_name;
   bookmark.playerState = GetPlayerState();
   CServiceBroker::GetJobManager()->Submit([=]() { cb->OnPlayerCloseFile(fileItem, bookmark); },
@@ -1301,6 +1414,7 @@ inline PAPlayer::RecreateResult PAPlayer::RecreateStream(StreamInfo* si,
     CLog::Log(LOGDEBUG, "PAPlayer::RecreateStream - Failed to get IAEStream");
     return RecreateResult::FAILED;
   }
+  si->m_mixed = {};
 
   // A stream that is already playing has finished fading in
   si->m_stream->SetVolume(wasStarted ? 1.0f : si->m_volume);
@@ -1314,6 +1428,8 @@ inline PAPlayer::RecreateResult PAPlayer::RecreateStream(StreamInfo* si,
     si->m_stream->SetReplayGain(1.0f / fabs(peak));
   else
     si->m_stream->SetAmplification(gain);
+
+  SetStreamTempo(si);
 
   if (slave)
     si->m_stream->RegisterSlave(slave->m_stream.get());
@@ -1531,9 +1647,7 @@ void PAPlayer::ProcessAudioStreamChange(std::unique_lock<CCriticalSection>& lock
         static_cast<double>(si->m_framesSent) / static_cast<double>(si->m_audioFormat.m_sampleRate);
     decodedTime += static_cast<int64_t>(sent * 1000.0);
 
-    double time = sent;
-    if (si->m_stream)
-      time -= si->m_stream->GetDelay();
+    double time = sent - QueuedSeconds(*si);
 
     currentTime += static_cast<int64_t>(time * 1000.0);
     currentTime = std::max(currentTime, si->m_startOffset);

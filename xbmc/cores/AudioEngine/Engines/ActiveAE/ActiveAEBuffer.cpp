@@ -460,6 +460,9 @@ bool CActiveAEBufferPoolResample::DoesNormalize() const
 
 void CActiveAEBufferPoolResample::ForceResampler(bool force)
 {
+  // a pool whose output is in its input's format has no resampler until it is asked for one
+  if (force && !m_resampler)
+    m_changeResampler = true;
   m_forceResampler = force;
 }
 
@@ -496,6 +499,7 @@ bool CActiveAEBufferPoolAtempo::Create(unsigned int totaltime)
 void CActiveAEBufferPoolAtempo::ChangeFilter()
 {
   m_pTempoFilter->SetTempo(m_tempo);
+  m_filterTempo = m_tempo;
   m_changeFilter = false;
 }
 
@@ -685,15 +689,25 @@ void CActiveAEBufferPoolAtempo::Flush()
 
 float CActiveAEBufferPoolAtempo::GetDelay()
 {
-  float delay = 0;
-
-  if (m_procSample)
-    delay += (float)m_procSample->pkt->nb_samples / m_procSample->pkt->config.sample_rate;
+  // in the time of the input
+  float delay = GetRateDelay() * m_filterTempo;
 
   for (auto &buf : m_inputSamples)
   {
     delay += (float)buf->pkt->nb_samples / buf->pkt->config.sample_rate;
   }
+
+  return delay;
+}
+
+float CActiveAEBufferPoolAtempo::GetRateDelay()
+{
+  // In output seconds, what has taken the tempo: the output, and what the filter holds, which it
+  // plays out at that tempo before it takes another.
+  float delay = 0;
+
+  if (m_procSample)
+    delay += (float)m_procSample->pkt->nb_samples / m_procSample->pkt->config.sample_rate;
 
   for (auto &buf : m_outputSamples)
   {
@@ -703,7 +717,7 @@ float CActiveAEBufferPoolAtempo::GetDelay()
   if (m_pTempoFilter->IsActive())
   {
     int samples = m_pTempoFilter->GetBufferedSamples();
-    delay += (float)samples / m_format.m_sampleRate;
+    delay += (float)samples / m_format.m_sampleRate / m_filterTempo;
   }
 
   return delay;
@@ -717,8 +731,13 @@ void CActiveAEBufferPoolAtempo::SetTempo(float tempo)
     tempo = 0.5;
 
   // Drain and re-create the filter only when the tempo can't be changed in place
-  if (tempo != m_tempo && (m_changeFilter || !m_pTempoFilter->ChangeTempo(tempo)))
-    m_changeFilter = true;
+  if (tempo != m_tempo)
+  {
+    if (m_changeFilter || !m_pTempoFilter->ChangeTempo(tempo))
+      m_changeFilter = true;
+    else
+      m_filterTempo = tempo;
+  }
 
   m_tempo = tempo;
 }
