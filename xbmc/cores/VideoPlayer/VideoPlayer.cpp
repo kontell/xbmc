@@ -3293,6 +3293,9 @@ void CVideoPlayer::HandleMessages()
 
       m_SelectionStreams.Clear(StreamType::NONE, STREAM_SOURCE_NONE);
 
+      // a speed asked of the file being closed does not carry over: the next starts at normal speed
+      m_messenger.Flush(CDVDMsg::PLAYER_SETSPEED);
+
       Prepare();
     }
     else if (pMsg->IsType(CDVDMsg::PLAYER_SEEK) &&
@@ -3741,14 +3744,15 @@ void CVideoPlayer::HandleMessages()
       }
 
       const SpeedChangeNotifications notifications =
-          GetSpeedChangeNotifications(m_playSpeed, speed, msg->IsTempo());
+          GetSpeedChangeNotifications(m_playSpeed, m_playSpeedIsTempo, speed, msg->IsTempo());
 
       if (notifications.resumed)
         m_callback.OnPlayBackResumed();
 
       if (notifications.speedChanged)
       {
-        m_callback.OnPlayBackSpeedChanged(speed / DVD_PLAYSPEED_NORMAL);
+        // a tempo plays at normal speed: the announcement reads the tempo itself
+        m_callback.OnPlayBackSpeedChanged(msg->IsTempo() ? 1 : speed / DVD_PLAYSPEED_NORMAL);
         m_processInfo->SeekFinished(0);
       }
 
@@ -3762,9 +3766,8 @@ void CVideoPlayer::HandleMessages()
       assert(!(isTempoSpeed &&
                !m_processInfo->IsTempoAllowed(static_cast<float>(speed) / DVD_PLAYSPEED_NORMAL)));
 
-      const bool wasFFRW =
-          (m_playSpeed != DVD_PLAYSPEED_NORMAL && m_playSpeed != DVD_PLAYSPEED_PAUSE &&
-           !m_processInfo->IsTempoAllowed(static_cast<float>(m_playSpeed) / DVD_PLAYSPEED_NORMAL));
+      const bool wasFFRW = (m_playSpeed != DVD_PLAYSPEED_NORMAL &&
+                            m_playSpeed != DVD_PLAYSPEED_PAUSE && !m_playSpeedIsTempo);
 
       // Seek when returning to normal 1.0x, tempo play or pause from FF/RW
       // back from RW: clock is not in sync with current pts
@@ -3789,17 +3792,23 @@ void CVideoPlayer::HandleMessages()
       }
 
       if (isTempoSpeed)
-        m_processInfo->SetTempo(static_cast<float>(speed) / DVD_PLAYSPEED_NORMAL);
+      {
+        // a tempo plays at normal speed, so it ends any trickplay
+        m_processInfo->SetSpeed(1.0f);
+        // a tempo asked for since, by a later message or while paused, stands
+        m_processInfo->SetTempoIfNew(static_cast<float>(speed) / DVD_PLAYSPEED_NORMAL);
+      }
       else
         m_processInfo->SetSpeed(static_cast<float>(speed) / DVD_PLAYSPEED_NORMAL);
 
       m_processInfo->SetFrameAdvance(false);
 
       m_playSpeed = speed;
+      m_playSpeedIsTempo = isTempoSpeed;
 
       m_caching = CACHESTATE_DONE;
       m_clock.SetSpeed(speed);
-      m_VideoPlayerAudio->SetSpeed(speed);
+      m_VideoPlayerAudio->SetSpeed(speed, isTempoSpeed);
       m_VideoPlayerVideo->SetSpeed(speed);
       m_streamPlayerSpeed = speed;
     }
@@ -3925,7 +3934,7 @@ void CVideoPlayer::SetCaching(ECacheState state)
      (state == CACHESTATE_DONE && m_caching != CACHESTATE_PLAY))
   {
     m_clock.SetSpeed(m_playSpeed);
-    m_VideoPlayerAudio->SetSpeed(m_playSpeed);
+    m_VideoPlayerAudio->SetSpeed(m_playSpeed, m_playSpeedIsTempo);
     m_VideoPlayerVideo->SetSpeed(m_playSpeed);
     m_streamPlayerSpeed = m_playSpeed;
   }
@@ -3934,19 +3943,22 @@ void CVideoPlayer::SetCaching(ECacheState state)
   m_clock.SetSpeedAdjust(0);
 }
 
-CVideoPlayer::SpeedChangeNotifications CVideoPlayer::GetSpeedChangeNotifications(int previousSpeed,
-                                                                                 int newSpeed,
-                                                                                 bool isTempo)
+CVideoPlayer::SpeedChangeNotifications CVideoPlayer::GetSpeedChangeNotifications(
+    int previousSpeed, bool previousIsTempo, int newSpeed, bool isTempo)
 {
   SpeedChangeNotifications notifications;
 
   const bool wasPaused = (previousSpeed == DVD_PLAYSPEED_PAUSE);
   const bool unpausedToNormal = wasPaused && (newSpeed == DVD_PLAYSPEED_NORMAL || isTempo);
+  // Trickplay and a tempo at the same speed are reported apart, as speed or as tempo
+  const bool modeChanged =
+      newSpeed == previousSpeed && newSpeed != DVD_PLAYSPEED_NORMAL && isTempo != previousIsTempo;
 
   if (wasPaused && newSpeed != DVD_PLAYSPEED_PAUSE && !unpausedToNormal)
     notifications.resumed = true;
 
-  if (newSpeed != DVD_PLAYSPEED_PAUSE && newSpeed != previousSpeed && !unpausedToNormal)
+  if (newSpeed != DVD_PLAYSPEED_PAUSE && (newSpeed != previousSpeed || modeChanged) &&
+      !unpausedToNormal)
     notifications.speedChanged = true;
 
   return notifications;
@@ -3962,6 +3974,7 @@ void CVideoPlayer::SetPlaySpeed(int speed)
   else
   {
     m_playSpeed = speed;
+    m_playSpeedIsTempo = false;
     m_streamPlayerSpeed = speed;
   }
 }
@@ -4409,9 +4422,8 @@ bool CVideoPlayer::RereadSubtitleData()
   // seek in their own way and may reset the demuxer or restart the timeline. Not while
   // fast-forwarding or rewinding, the demuxer discards frames there. The player time
   // has to be the demuxer time. Returns false if not done, the player has to seek then.
-  const bool ffrw{
-      m_playSpeed != DVD_PLAYSPEED_NORMAL && m_playSpeed != DVD_PLAYSPEED_PAUSE &&
-      !m_processInfo->IsTempoAllowed(static_cast<float>(m_playSpeed) / DVD_PLAYSPEED_NORMAL)};
+  const bool ffrw{m_playSpeed != DVD_PLAYSPEED_NORMAL && m_playSpeed != DVD_PLAYSPEED_PAUSE &&
+                  !m_playSpeedIsTempo};
   if (ffrw || m_offset_pts != 0.0 || !m_pInputStream->IsStreamType(DVDSTREAM_TYPE_FILE))
     return false;
 
@@ -4538,7 +4550,7 @@ void CVideoPlayer::SetSpeed(float speed)
 
   float currentSpeed = m_processInfo->GetNewSpeed();
   m_processInfo->SetNewSpeed(speed);
-  if (iSpeed != currentSpeed)
+  if (speed != currentSpeed)
   {
     if (iSpeed == DVD_PLAYSPEED_NORMAL)
       m_callback.OnPlayBackResumed();
@@ -4558,16 +4570,31 @@ void CVideoPlayer::SetSpeed(float speed)
   }
 }
 
+int CVideoPlayer::TempoToSpeed(float tempo)
+{
+  // rounded: a float is not the decimal it stands for
+  return static_cast<int>(std::lround(tempo * DVD_PLAYSPEED_NORMAL));
+}
+
 void CVideoPlayer::SetTempo(float tempo)
 {
-  tempo = floor(tempo * 100.0f + 0.5f) / 100.0f;
+  // three decimals, and the tempo read back is the one the player will take
+  const int speed = TempoToSpeed(tempo);
+  tempo = static_cast<float>(speed) / DVD_PLAYSPEED_NORMAL;
   if (m_processInfo->IsTempoAllowed(tempo))
   {
-    int speed = tempo * DVD_PLAYSPEED_NORMAL;
+    // a tempo message would resume play: paused, the tempo waits for the resume to ask for it
+    if (m_processInfo->GetNewSpeed() == DVD_PLAYSPEED_PAUSE)
+    {
+      m_processInfo->SetTempo(tempo);
+      return;
+    }
+
+    // before the message, which is only taken as the tempo while it is the one asked for
+    m_processInfo->SetNewTempo(tempo);
+
     CDVDMsgPlayerSetSpeed::SpeedParams params = { speed, true };
     m_messenger.Put(std::make_shared<CDVDMsgPlayerSetSpeed>(params));
-
-    m_processInfo->SetNewTempo(tempo);
   }
 }
 
@@ -4774,7 +4801,7 @@ bool CVideoPlayer::OpenAudioStream(CDVDStreamInfo& hint, bool reset)
 
     SendPresentationState(*player);
 
-    static_cast<IDVDStreamPlayerAudio*>(player)->SetSpeed(m_streamPlayerSpeed);
+    static_cast<IDVDStreamPlayerAudio*>(player)->SetSpeed(m_streamPlayerSpeed, m_playSpeedIsTempo);
     m_CurrentAudio.syncState = IDVDStreamPlayer::SYNC_STARTING;
     m_CurrentAudio.packets = 0;
   }
@@ -5134,7 +5161,7 @@ void CVideoPlayer::FlushBuffers(const double pts,
     m_renderManager.DiscardBuffer();
 
   if (m_playSpeed == DVD_PLAYSPEED_NORMAL || m_playSpeed == DVD_PLAYSPEED_PAUSE ||
-      m_processInfo->IsTempoAllowed(static_cast<float>(m_playSpeed) / DVD_PLAYSPEED_NORMAL))
+      m_playSpeedIsTempo)
   {
     // make sure players are properly flushed, should put them in stalled state
     auto msg = std::make_shared<CDVDMsgGeneralSynchronize>(1s, SYNCSOURCE_AUDIO | SYNCSOURCE_VIDEO);

@@ -121,6 +121,8 @@ public:
   bool IsFrameAdvance();
   void SetTempo(float tempo);
   void SetNewTempo(float tempo);
+  //! Sets the tempo the player has come to play at, unless another has been asked for since
+  void SetTempoIfNew(float tempo);
   float GetNewTempo();
   bool IsTempoAllowed(float tempo);
   void SetLevelVQ(int level);

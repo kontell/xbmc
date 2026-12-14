@@ -41,6 +41,7 @@ public:
   void CloseStream(bool bWaitForBuffers) override;
 
   void SetSpeed(int speed) override;
+  void SetSpeed(int speed, bool isTempo) override;
   void Flush(bool sync) override;
 
   // waits until all available data has been rendered
@@ -85,6 +86,12 @@ protected:
   void SetSyncType(bool passthrough);
   //! A realtime stream's audio is decoded, to be resampled, unless the stream allows passthrough
   bool MustDecodeRealtime();
+  //! Normal speed or a tempo: the audio is output and the clock follows it. Pause and
+  //! trickplay are not.
+  bool IsPlayingSpeed() const
+  {
+    return m_speed == DVD_PLAYSPEED_NORMAL || (m_speedIsTempo && m_speed != DVD_PLAYSPEED_PAUSE);
+  }
 
   CDVDMessageQueue m_messageQueue;
   CDVDMessageQueue& m_messageParent;
@@ -101,6 +108,7 @@ protected:
   BitstreamStats m_audioStats;
 
   int m_speed;
+  bool m_speedIsTempo = false; // a tempo other than normal speed, not trickplay; kept through a pause
   bool m_stalled;
   bool m_paused;
   IDVDStreamPlayer::ESyncState m_syncState;

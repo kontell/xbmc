@@ -738,6 +738,19 @@ void CProcessInfo::SetTempo(float tempo)
     m_dataCache->SetSpeed(tempo, m_newSpeed);
 }
 
+void CProcessInfo::SetTempoIfNew(float tempo)
+{
+  std::unique_lock lock(m_stateSection);
+
+  if (tempo != m_newTempo)
+    return;
+
+  m_tempo = tempo;
+
+  if (m_dataCache)
+    m_dataCache->SetSpeed(tempo, m_newSpeed);
+}
+
 void CProcessInfo::SetNewTempo(float tempo)
 {
   std::unique_lock lock(m_stateSection);
