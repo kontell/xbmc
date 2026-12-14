@@ -104,6 +104,9 @@ constexpr auto EMPTY_PACKET_GRACE = 1ms;
 constexpr auto EMPTY_PACKET_MAX_SLEEP = 10ms;
 // sleep 1/N of the run so far, at least 1 ms, so a long read is picked up about 1/N late
 constexpr int EMPTY_PACKET_SLEEP_DIVISOR = 8;
+// How long a realtime source has nothing to give at its live edge: longer than a source takes
+// between its downloads short of the edge, and shorter than a live source's segments
+constexpr auto LIVE_EDGE_DRY_TIME = 500ms;
 
 bool IsKnownLanguage(const CLanguageTag& language)
 {
@@ -1786,12 +1789,18 @@ void CVideoPlayer::Process()
     if (pPacket && !pStream)
     {
       const auto now = std::chrono::steady_clock::now();
+      const bool empty = pPacket->iStreamId == -1 && !pPacket->m_inputDropped;
       // nothing yet; special packets, dropped input and reads that blocked are progress
-      const bool waiting = pPacket->iStreamId == -1 && !pPacket->m_inputDropped &&
-                           now - readStart <= EMPTY_PACKET_GRACE;
+      const bool waiting = empty && now - readStart <= EMPTY_PACKET_GRACE;
 
       /* probably a empty packet, just free it and move on */
       CDVDDemuxUtils::FreeDemuxPacket(pPacket);
+
+      // the source had nothing to give, however long the read took
+      if (!empty)
+        m_sourceDrySince.reset();
+      else if (!m_sourceDrySince)
+        m_sourceDrySince = now;
 
       if (!waiting)
       {
@@ -1873,6 +1882,9 @@ void CVideoPlayer::Process()
       // input stream asked us to just retry
       if(next == CDVDInputStream::NEXTSTREAM_RETRY)
       {
+        // nothing to read, as an empty packet says
+        if (!m_sourceDrySince)
+          m_sourceDrySince = std::chrono::steady_clock::now();
         CThread::Sleep(100ms);
         continue;
       }
@@ -1905,6 +1917,8 @@ void CVideoPlayer::Process()
 
       break;
     }
+
+    m_sourceDrySince.reset();
 
     // Drop the packets the demuxer replays after a subtitle stream change
     if (IsReplayedPacket(pStream, pPacket))
@@ -2371,7 +2385,10 @@ void CVideoPlayer::HandlePlaySpeed()
 
   if (m_caching == CACHESTATE_DONE)
   {
-    if (m_playSpeed == DVD_PLAYSPEED_NORMAL && !tolerateStall)
+    // a realtime stream at a tempo is buffered as at normal speed, and plays on at the tempo
+    const bool playing = m_playSpeed == DVD_PLAYSPEED_NORMAL ||
+                         (m_playSpeedIsTempo && m_pInputStream->IsRealtime());
+    if (playing && !tolerateStall)
     {
       // take action if audio or video stream is stalled
       if (((m_VideoPlayerAudio->IsStalled() && m_CurrentAudio.inited) ||
@@ -2418,7 +2435,7 @@ void CVideoPlayer::HandlePlaySpeed()
         }
       }
       // care for live streams
-      else if (m_pInputStream->IsRealtime())
+      else if (m_pInputStream->IsRealtime() && m_playSpeed == DVD_PLAYSPEED_NORMAL)
       {
         // Skip SpeedAdjust for passthrough: the message queue level metric is
         // meaningless because passthrough packets are tiny and drain instantly,
@@ -2677,6 +2694,21 @@ void CVideoPlayer::HandlePlaySpeed()
     {
       SetTempo(1.0f);
     }
+  }
+  // Faster than its source, a realtime stream plays what it holds ahead of the position until it
+  // reaches the source's live edge. Back to normal speed there, with what the queues hold to
+  // play on.
+  else if (m_playSpeedIsTempo && m_playSpeed > DVD_PLAYSPEED_NORMAL && m_sourceDrySince &&
+           std::chrono::steady_clock::now() - *m_sourceDrySince >= LIVE_EDGE_DRY_TIME &&
+           m_caching == CACHESTATE_DONE && m_pInputStream->IsRealtime() &&
+           m_processInfo->GetNewTempo() != 1.0f)
+  {
+    CLog::Log(LOGDEBUG,
+              "CVideoPlayer::HandlePlaySpeed - realtime stream caught up with its source at "
+              "tempo {:.3f}, back to normal speed. Audio: {} - Video: {}",
+              static_cast<double>(m_playSpeed) / DVD_PLAYSPEED_NORMAL,
+              m_VideoPlayerAudio->GetLevel(), m_processInfo->GetLevelVQ());
+    SetTempo(1.0f);
   }
 }
 
@@ -3811,6 +3843,9 @@ void CVideoPlayer::HandleMessages()
       m_VideoPlayerAudio->SetSpeed(speed, isTempoSpeed);
       m_VideoPlayerVideo->SetSpeed(speed);
       m_streamPlayerSpeed = speed;
+      // the live clock adjustment runs at normal speed only
+      if (isTempoSpeed && speed != DVD_PLAYSPEED_NORMAL && m_pInputStream->IsRealtime())
+        m_clock.SetSpeedAdjust(0);
     }
     else if (pMsg->IsType(CDVDMsg::PLAYER_FRAME_ADVANCE))
     {
@@ -6272,7 +6307,8 @@ void CVideoPlayer::UpdatePlayState(double timeout)
     state.canpause = m_pInputStream->CanPause();
 
     bool realtime = m_pInputStream->IsRealtime();
-    state.cantempo = CanTempo() && !realtime;
+    // refused below for a stream with no time range to move in, as a live one with no buffer
+    state.cantempo = CanTempo();
 
     // Before the realtime state, which the audio player acts on as soon as it sees it
     m_processInfo->SetRealtimeAudioPassthrough(m_pInputStream->AllowsRealtimeAudioPassthrough());
