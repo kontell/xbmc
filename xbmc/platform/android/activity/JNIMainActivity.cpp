@@ -113,6 +113,11 @@ void CJNIMainActivity::runNativeOnUiThread(void (*callback)(void*), void* varian
                     "runNativeOnUiThread", "(JJ)V", (jlong)callback, (jlong)variant);
 }
 
+bool CJNIMainActivity::supportsChannels()
+{
+  return call_method<jboolean>(m_context, "supportsChannels", "()Z");
+}
+
 void CJNIMainActivity::syncChannels(int delayMillis)
 {
   call_method<void>(m_context, "syncChannels", "(I)V", delayMillis);

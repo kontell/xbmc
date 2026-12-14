@@ -278,6 +278,8 @@ CGUIViewStateWindowVideoNav::CGUIViewStateWindowVideoNav(const CFileItemList& it
         break;
       }
       case NodeType::RECENTLY_ADDED_EPISODES:
+      case NodeType::NEXT_EPISODES:
+      case NodeType::WATCH_NEXT:
       {
         AddSortMethod(
             SortBy::NONE, 552,
