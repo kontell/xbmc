@@ -173,6 +173,18 @@ public:
   void SetSpeed(float tempo, float speed);
   float GetSpeed();
   float GetTempo();
+  /*!
+   * @brief Tells of a tempo about to be asked of the player, and whether it is a correction of
+   * the position, as a sync client makes for a few seconds, and not one the viewer chose. The
+   * GUI goes on showing the tempo in force before a correction, until the player takes a tempo
+   * that is not one.
+   */
+  void SetTempoAsked(float tempo, bool correction);
+  bool IsTempoCorrection();
+  /*!
+   * @brief The tempo the GUI shows: the playback's, or through a correction the one before it
+   */
+  float GetShownTempo();
   void SetFrameAdvance(bool fa);
   bool IsFrameAdvance();
   bool IsPlayerStateChanged();
@@ -375,6 +387,8 @@ protected:
     bool m_renderGuiLayer{false};
     bool m_renderVideoLayer{false};
     float m_tempo{1.0f};
+    bool m_tempoIsCorrection{false};
+    float m_shownTempo{1.0f};
     float m_speed{1.0f};
     bool m_frameAdvance{false};
     /*! Time point of the last seek operation */

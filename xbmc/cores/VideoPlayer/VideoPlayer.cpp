@@ -3753,7 +3753,10 @@ void CVideoPlayer::HandleMessages()
       {
         // a tempo plays at normal speed: the announcement reads the tempo itself
         m_callback.OnPlayBackSpeedChanged(msg->IsTempo() ? 1 : speed / DVD_PLAYSPEED_NORMAL);
-        m_processInfo->SeekFinished(0);
+        // The GUI's seek bar shows a change of speed, but not a correction or its end: the
+        // viewer did not change the speed
+        if (!msg->IsCorrection())
+          m_processInfo->SeekFinished(0);
       }
 
       if (m_pInputStream->IsStreamType(DVDSTREAM_TYPE_PVRMANAGER) && speed != m_playSpeed)
@@ -4593,7 +4596,8 @@ void CVideoPlayer::SetTempo(float tempo)
     // before the message, which is only taken as the tempo while it is the one asked for
     m_processInfo->SetNewTempo(tempo);
 
-    CDVDMsgPlayerSetSpeed::SpeedParams params = { speed, true };
+    CDVDMsgPlayerSetSpeed::SpeedParams params = {
+        speed, true, CServiceBroker::GetDataCacheCore().IsTempoCorrection()};
     m_messenger.Put(std::make_shared<CDVDMsgPlayerSetSpeed>(params));
   }
 }
