@@ -137,7 +137,7 @@ public:
   bool GetVideoRender();
   unsigned int GetMaxPassthroughOffSyncDuration() const;
 
-  void SetPlayTimes(time_t start, int64_t current, int64_t min, int64_t max);
+  void SetPlayTimes(time_t start, int64_t current, int64_t min, int64_t max, bool moving = false);
   //! ms to add to the play time for the position on the stream's own clock, when known
   void SetPresentationTimeOffset(std::optional<int64_t> offsetMs);
   int64_t GetMaxTime();
