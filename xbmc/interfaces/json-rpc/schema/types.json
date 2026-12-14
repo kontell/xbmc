@@ -750,6 +750,7 @@
       "type",
       "partymode",
       "speed",
+      "tempo",
       "time",
       "presentationtime",
       "percentage",
@@ -787,6 +788,9 @@
       },
       "speed": {
         "type": "integer"
+      },
+      "tempo": {
+        "type": "number"
       },
       "time": {
         "$ref": "#/$defs/Global.Time"
@@ -1062,6 +1066,9 @@
       },
       "speed": {
         "type": "integer"
+      },
+      "tempo": {
+        "type": "number"
       }
     },
     "required": [

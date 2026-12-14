@@ -549,7 +549,7 @@ JSONRPC_STATUS CPlayerOperations::SetTempo(const CVariant& parameterObject, CVar
     {
       auto& components = CServiceBroker::GetAppComponents();
       const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-      if (!appPlayer->SupportsTempo() || appPlayer->IsPausedPlayback())
+      if (!appPlayer->SupportsTempo())
         return FailedToExecute;
 
       if (parameterObject["tempo"].isDouble())
@@ -564,7 +564,7 @@ JSONRPC_STATUS CPlayerOperations::SetTempo(const CVariant& parameterObject, CVar
       else
         return InvalidParams;
 
-      result["tempo"] = appPlayer->GetPlayTempo();
+      result["tempo"] = appPlayer->GetPlayTempoDecimal();
       return OK;
     }
 
@@ -1782,6 +1782,25 @@ JSONRPC_STATUS CPlayerOperations::GetPropertyValue(PlayerType player, const std:
           result = 0;
         break;
       }
+      default:
+        return FailedToExecute;
+    }
+  }
+  else if (property == "tempo")
+  {
+    switch (player)
+    {
+      case Video:
+      case Audio:
+      {
+        const auto& components = CServiceBroker::GetAppComponents();
+        const auto appPlayer = components.GetComponent<CApplicationPlayer>();
+        result = appPlayer->GetPlayTempoDecimal();
+        break;
+      }
+      case Picture:
+        result = 1.0;
+        break;
       default:
         return FailedToExecute;
     }
