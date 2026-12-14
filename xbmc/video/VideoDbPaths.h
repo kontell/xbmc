@@ -51,5 +51,9 @@ inline constexpr char RECENTLY_ADDED_MOVIES[] = "videodb://recentlyaddedmovies/"
 inline constexpr char RECENTLY_ADDED_EPISODES[] = "videodb://recentlyaddedepisodes/";
 inline constexpr char RECENTLY_ADDED_MUSICVIDEOS[] = "videodb://recentlyaddedmusicvideos/";
 inline constexpr char INPROGRESS_TVSHOWS[] = "videodb://inprogresstvshows/";
+//! The next episode of each TV show being watched
+inline constexpr char NEXT_EPISODES[] = "videodb://nextepisodes/";
+//! The movies to resume and the next episode of each TV show being watched
+inline constexpr char WATCH_NEXT[] = "videodb://watchnext/";
 
 } // namespace KODI::VIDEO::DB_PATH
