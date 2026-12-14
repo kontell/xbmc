@@ -88,6 +88,33 @@ TEST(TestPlayListFileItemClassify, IsSmartPlayList)
   EXPECT_TRUE(PLAYLIST::IsSmartPlayList(item3));
 }
 
+TEST(TestPlayListFileItemClassify, ASavedPlayListGoesByItsName)
+{
+  EXPECT_EQ(PLAYLIST::GetSavedPlayListName(
+                CFileItem("special://profile/playlists/music/Road trip.m3u", false)),
+            "Road trip");
+  CFileItem smart("special://profile/playlists/music/mix.xsp", true);
+  smart.SetLabel("Evening mix");
+  EXPECT_EQ(PLAYLIST::GetSavedPlayListName(smart), "Evening mix");
+}
+
+TEST(TestPlayListFileItemClassify, ASavedPlayListNameIsDecodedWhereItsPathIsEncoded)
+{
+  EXPECT_EQ(PLAYLIST::GetSavedPlayListName(CFileItem("dav://nas/music/Road%20trip.m3u", false)),
+            "Road trip");
+  EXPECT_EQ(PLAYLIST::GetSavedPlayListName(CFileItem("/music/100%25 hits.m3u", false)),
+            "100%25 hits");
+}
+
+TEST(TestPlayListFileItemClassify, OnlyASavedPlayListHasASavedPlayListName)
+{
+  EXPECT_EQ(PLAYLIST::GetSavedPlayListName(CFileItem("http://radio.example/listen.pls", false)),
+            "");
+  EXPECT_EQ(PLAYLIST::GetSavedPlayListName(CFileItem("/music/Song.strm", false)), "");
+  EXPECT_EQ(PLAYLIST::GetSavedPlayListName(CFileItem("/music/Album/", true)), "");
+  EXPECT_EQ(PLAYLIST::GetSavedPlayListName(CFileItem("/music/Song.flac", false)), "");
+}
+
 TEST(TestPlayListFileItemClassify, HoldsEntries)
 {
   EXPECT_TRUE(PLAYLIST::HoldsEntries(CFileItem("/some/where.xsp", false)));

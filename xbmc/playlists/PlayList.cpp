@@ -298,6 +298,11 @@ const std::string& CPlayList::GetName() const
   return m_strPlayListName;
 }
 
+void CPlayList::SetName(const std::string& name)
+{
+  m_strPlayListName = name;
+}
+
 void CPlayList::Remove(const std::string& strFileName)
 {
   int iOrder = -1;
