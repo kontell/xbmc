@@ -45,6 +45,8 @@ public:
   float GetPlayTempo() const;
   //! The tempo as the decimal it was set as, to the thousandth, for clients that compare it
   double GetPlayTempoDecimal() const;
+  //! The tempo the GUI shows: the playback's, or through a correction the one before it
+  float GetShownTempo() const;
   bool HasPlayer() const;
   bool OpenFile(const CFileItem& item, const CPlayerOptions& options,
                 const CPlayerCoreFactory &factory,
@@ -55,7 +57,12 @@ public:
    */
   bool HasNextItem() const { return m_nextItem.pItem != nullptr; }
   void SetPlaySpeed(float speed);
-  void SetTempo(float tempo);
+  /*!
+   * @brief Play at a tempo
+   * @param correction true for a tempo that corrects the position, as a sync client's does:
+   * the GUI goes on showing the tempo in force before it
+   */
+  void SetTempo(float tempo, bool correction = false);
   void FrameAdvance(int frames);
 
   void FrameMove();

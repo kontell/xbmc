@@ -623,11 +623,15 @@ void CApplicationPlayer::SetSpeed(float speed)
     player->SetSpeed(speed);
 }
 
-void CApplicationPlayer::SetTempo(float tempo)
+void CApplicationPlayer::SetTempo(float tempo, bool correction)
 {
   std::shared_ptr<IPlayer> player = GetInternal();
   if (player)
+  {
+    // before the player takes the tempo: it reads this for what the GUI is shown
+    CServiceBroker::GetDataCacheCore().SetTempoAsked(tempo, correction);
     player->SetTempo(tempo);
+  }
 }
 
 void CApplicationPlayer::FrameAdvance(int frames)
@@ -1094,6 +1098,12 @@ double CApplicationPlayer::GetPlayTempoDecimal() const
 {
   // a float is not the decimal it stands for: 1.03 is 1.0299999713897705
   return std::round(static_cast<double>(GetPlayTempo()) * 1000.0) / 1000.0;
+}
+
+float CApplicationPlayer::GetShownTempo() const
+{
+  const std::shared_ptr<const IPlayer> player = GetInternal();
+  return player ? CServiceBroker::GetDataCacheCore().GetShownTempo() : 0.0f;
 }
 
 bool CApplicationPlayer::SupportsTempo() const
