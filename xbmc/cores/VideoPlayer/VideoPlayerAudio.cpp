@@ -539,6 +539,19 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
         }
       }
     }
+    // A realtime stream is resampled at any speed, so a tempo is no change of sync type for it.
+    // One that passes its audio through has the bitstream decoded while the tempo lasts.
+    else if (m_processInfo.IsRealtimeStream() &&
+             (m_speedIsTempo ? m_pAudioCodec->NeedPassthrough() : m_tempoDecoded))
+    {
+      m_tempoDecoded = m_speedIsTempo;
+      m_synctype = SYNC_RESAMPLE;
+      if (SwitchCodecIfNeeded())
+      {
+        audioframe.nb_frames = 0;
+        return false;
+      }
+    }
 
     // Display reset event has occurred
     // See if we should enable passthrough
@@ -765,7 +778,9 @@ bool CVideoPlayerAudio::SwitchCodecIfNeeded()
 
   bool allowpassthrough = !CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(CSettings::SETTING_VIDEOPLAYER_USEDISPLAYASCLOCK);
   // A realtime stream resamples until it is passing through, so that alone does not rule it out
-  if (MustDecodeRealtime() || (m_synctype == SYNC_RESAMPLE && !m_processInfo.IsRealtimeStream()))
+  // at normal speed
+  if (MustDecodeRealtime() ||
+      (m_synctype == SYNC_RESAMPLE && (m_speedIsTempo || !m_processInfo.IsRealtimeStream())))
     allowpassthrough = false;
 
   CAEStreamInfo::DataType streamType = m_audioSink.GetPassthroughStreamType(

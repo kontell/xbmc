@@ -118,6 +118,7 @@ protected:
 
   int m_synctype;
   bool m_displayClock = false; // "Sync playback to display", as the stream was opened
+  bool m_tempoDecoded = false; // a realtime stream's bitstream is decoded for a tempo
   int m_prevsynctype;
 
   bool m_holdPending{false};
