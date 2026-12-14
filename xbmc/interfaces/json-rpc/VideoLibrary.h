@@ -72,6 +72,7 @@ namespace JSONRPC
     static JSONRPC_STATUS RemoveTVShow(const CVariant& parameterObject, CVariant& result);
     static JSONRPC_STATUS RemoveEpisode(const CVariant& parameterObject, CVariant& result);
     static JSONRPC_STATUS RemoveMusicVideo(const CVariant& parameterObject, CVariant& result);
+    static JSONRPC_STATUS RemoveMovieSet(const CVariant& parameterObject, CVariant& result);
 
     static JSONRPC_STATUS Scan(const CVariant& parameterObject, CVariant& result);
     static JSONRPC_STATUS SetSourceContent(const CVariant& parameterObject, CVariant& result);
