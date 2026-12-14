@@ -126,6 +126,9 @@ public:
   void SetTempoIfNew(float tempo);
   float GetNewTempo();
   bool IsTempoAllowed(float tempo);
+  //! The fastest tempo the player in use plays, where it stops short of the range. 0 gives the
+  //! limit up, which goes when every player that set one has.
+  void SetMaxTempoPlayer(float tempo);
   void SetLevelVQ(int level);
   int GetLevelVQ();
   void SetGuiRender(bool gui);
@@ -203,6 +206,8 @@ protected:
   std::atomic_bool m_renderVideoLayer;
   float m_tempo;
   float m_newTempo;
+  float m_maxTempoPlayer = 0.0f;
+  int m_maxTempoPlayers = 0; // players that have set a limit and not given it up
   float m_speed;
   float m_newSpeed;
   bool m_frameAdvance;

@@ -23,21 +23,27 @@ protected:
     m_advancedSettings = CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
     ASSERT_TRUE(m_advancedSettings != nullptr);
     m_minTempo = m_advancedSettings->m_minTempo;
+    m_maxTempo = m_advancedSettings->m_maxTempo;
   }
 
-  void TearDown() override { m_advancedSettings->m_minTempo = m_minTempo; }
+  void TearDown() override
+  {
+    m_advancedSettings->m_minTempo = m_minTempo;
+    m_advancedSettings->m_maxTempo = m_maxTempo;
+  }
 
   std::shared_ptr<CAdvancedSettings> m_advancedSettings;
   std::unique_ptr<CProcessInfo> m_processInfo{CProcessInfo::CreateInstance()};
   float m_minTempo{};
+  float m_maxTempo{};
 };
 
-TEST_F(TestProcessInfo, DefaultTempoRangeIsUnchanged)
+TEST_F(TestProcessInfo, DefaultTempoRange)
 {
   EXPECT_FALSE(m_processInfo->IsTempoAllowed(0.7f));
   EXPECT_TRUE(m_processInfo->IsTempoAllowed(0.8f));
-  EXPECT_TRUE(m_processInfo->IsTempoAllowed(1.5f));
-  EXPECT_FALSE(m_processInfo->IsTempoAllowed(1.7f));
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(3.0f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(3.1f));
 }
 
 TEST_F(TestProcessInfo, MinTempoIsInclusive)
@@ -47,5 +53,65 @@ TEST_F(TestProcessInfo, MinTempoIsInclusive)
   EXPECT_TRUE(m_processInfo->IsTempoAllowed(0.5f));
   EXPECT_TRUE(m_processInfo->IsTempoAllowed(0.6f));
   EXPECT_FALSE(m_processInfo->IsTempoAllowed(0.4f));
-  EXPECT_FALSE(m_processInfo->IsTempoAllowed(1.7f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(3.1f));
+}
+
+TEST_F(TestProcessInfo, MaxTempoSetsTheCeiling)
+{
+  m_advancedSettings->m_maxTempo = 5.0f;
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(5.0f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(5.1f));
+
+  m_advancedSettings->m_maxTempo = 1.5f;
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(1.5f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(1.6f));
+}
+
+TEST_F(TestProcessInfo, TheSettingsStayWithinWhatThePlatformPlays)
+{
+  m_advancedSettings->m_minTempo = 0.1f;
+  m_advancedSettings->m_maxTempo = 10.0f;
+
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(0.4f));
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(0.5f));
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(5.0f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(5.1f));
+}
+
+TEST_F(TestProcessInfo, ATempoPastTheSettingsIsRefused)
+{
+  m_advancedSettings->m_minTempo = 0.5f;
+  m_advancedSettings->m_maxTempo = 2.0f;
+
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(0.46f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(0.499f));
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(2.0f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(2.001f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(2.04f));
+}
+
+TEST_F(TestProcessInfo, APlayerNarrowsTheRange)
+{
+  m_advancedSettings->m_maxTempo = 2.0f;
+
+  m_processInfo->SetMaxTempoPlayer(1.5f);
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(1.5f));
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(1.6f));
+
+  m_processInfo->SetMaxTempoPlayer(0.0f);
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(2.0f));
+}
+
+TEST_F(TestProcessInfo, APlayerReplacedLeavesItsSuccessorsLimit)
+{
+  m_advancedSettings->m_maxTempo = 2.0f;
+
+  // the successor is made before the player it replaces is destroyed
+  m_processInfo->SetMaxTempoPlayer(1.5f);
+  m_processInfo->SetMaxTempoPlayer(1.5f);
+  m_processInfo->SetMaxTempoPlayer(0.0f);
+  EXPECT_FALSE(m_processInfo->IsTempoAllowed(1.6f));
+
+  m_processInfo->SetMaxTempoPlayer(0.0f);
+  EXPECT_TRUE(m_processInfo->IsTempoAllowed(2.0f));
 }

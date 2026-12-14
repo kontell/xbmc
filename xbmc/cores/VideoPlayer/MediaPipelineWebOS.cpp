@@ -74,6 +74,7 @@ constexpr unsigned int EAC3_MAX_SYNC_FRAME_SIZE = 6144;
 constexpr int RESAMPLED_STREAM_ID = -1000;
 constexpr int CONVERTED_STREAM_ID = -2000;
 constexpr unsigned int MIN_AUDIO_RESAMPLE_BUFFER_SIZE = 4096;
+constexpr float MAX_TEMPO = 2.0f; // SetSpeed() turns the sound off above it
 
 constexpr unsigned int PRE_BUFFER_BYTES = 0;
 constexpr unsigned int MAX_QUEUE_BUFFER_LEVEL = 0; // no additional queue
@@ -210,10 +211,12 @@ CMediaPipelineWebOS::CMediaPipelineWebOS(CProcessInfo& processInfo,
   if (WebOSTVPlatformConfig::SupportsDTS())
     ms_codecMap.emplace(AV_CODEC_ID_DTS, "DTS");
   m_processInfo.GetVideoBufferManager().ReleasePools();
+  m_processInfo.SetMaxTempoPlayer(MAX_TEMPO);
 }
 
 CMediaPipelineWebOS::~CMediaPipelineWebOS()
 {
+  m_processInfo.SetMaxTempoPlayer(0.0f);
   Unload(false);
   RequestAudioDevice(false);
   if (const auto buffer = static_cast<CStarfishVideoBuffer*>(m_picture.videoBuffer))
