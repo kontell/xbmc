@@ -125,6 +125,9 @@ public:
   virtual std::string GetPlayerInfo() = 0;
   virtual int GetAudioChannels() = 0;
   virtual double GetCurrentPts() = 0;
+  //! How long, in DVD time, until a change of the playing speed is heard; 0 when the clock is to
+  //! change speed at once
+  virtual double GetRateChangeDelay() { return 0.0; }
   bool IsStalled() const override = 0;
   virtual bool IsPassthrough() const = 0;
   virtual float GetDynamicRangeAmplification() const = 0;

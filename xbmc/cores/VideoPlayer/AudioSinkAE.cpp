@@ -352,10 +352,20 @@ double CAudioSinkAE::GetClock()
 
 double CAudioSinkAE::GetClockSpeed()
 {
+  // what the engine makes now is heard once the clock has taken the speed it was last asked for
   if (m_pClock)
-    return m_pClock->GetClockSpeed();
+    return m_pClock->GetClockSpeedToCome();
   else
     return 1.0;
+}
+
+double CAudioSinkAE::GetRateChangeDelay()
+{
+  std::unique_lock lock(m_critSection);
+  if (!m_pAudioStream)
+    return 0.0;
+
+  return m_pAudioStream->GetSyncInfo().rateDelay * DVD_TIME_BASE;
 }
 
 CAEStreamInfo::DataType CAudioSinkAE::GetPassthroughStreamType(AVCodecID codecId,

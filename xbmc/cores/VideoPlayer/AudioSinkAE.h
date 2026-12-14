@@ -58,6 +58,9 @@ public:
   double GetResampleRatio();
 
   void SetResampleMode(int mode);
+  //! How long, in DVD time, until audio the engine makes now is heard: what it has made plays
+  //! first, at the ratio it was made at
+  double GetRateChangeDelay();
   void Flush();
   void Drain();
   void AbortAddPackets();

@@ -10,6 +10,7 @@
 
 #include "threads/CriticalSection.h"
 
+#include <deque>
 #include <memory>
 #include <stdint.h>
 
@@ -34,11 +35,23 @@ public:
 
   void Reset() { m_bReset = true; }
   void SetSpeed(int iSpeed);
+  /*!
+   * \brief Change speed at a later absolute time, for output that is heard later than it is
+   * asked for. Changes still to come are taken in turn, each when it is due; one due no later
+   * than a change still to come takes its place, and a speed set now or a reset takes the place
+   * of them all. A pause keeps them: resumed at the last of their speeds, the clock goes on at
+   * the speed it stood at, and they come due when it has run for the time that was left.
+   */
+  void SetSpeedAt(int iSpeed, double absolute);
+  //! Take the last speed set with SetSpeedAt() now: the output it was timed for is gone
+  void TakeSpeedToCome();
   void SetSpeedAdjust(double adjust);
   double GetSpeedAdjust() const;
 
   double GetClockSpeed()
       const; /**< get the current speed of the clock relative normal system time */
+  //! The speed once the changes set with SetSpeedAt() have come due
+  double GetClockSpeedToCome() const;
 
   /* tells clock at what framerate video is, to  *
    * allow it to adjust speed for a better match */
@@ -61,6 +74,8 @@ protected:
   double SystemToAbsolute(int64_t system) const;
   int64_t AbsoluteToSystem(double absolute) const;
   double SystemToPlaying(int64_t system);
+  //! Take the speed changes set with SetSpeedAt() whose time has come. Hold m_critSection.
+  void CommitDueSpeed(int64_t system);
 
   mutable CCriticalSection m_critSection;
   int64_t m_systemUsed;
@@ -83,5 +98,13 @@ protected:
   double m_frameTime;
 
   double m_maxspeedadjust;
+
+  struct PendingSpeed
+  {
+    int speed;
+    int64_t system; //!< when it is due
+    int64_t used; //!< m_systemUsed at that speed
+  };
+  std::deque<PendingSpeed> m_pendingSpeeds; //!< in the order they are due
   CCriticalSection m_speedsection;
 };
