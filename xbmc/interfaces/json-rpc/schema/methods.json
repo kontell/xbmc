@@ -5719,6 +5719,12 @@
         "schema": {
           "$ref": "#/$defs/Optional.String"
         }
+      },
+      {
+        "name": "plot",
+        "schema": {
+          "$ref": "#/$defs/Optional.String"
+        }
       }
     ],
     "returns": "string"
