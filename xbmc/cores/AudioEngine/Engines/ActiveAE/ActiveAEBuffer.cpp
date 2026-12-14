@@ -460,6 +460,9 @@ bool CActiveAEBufferPoolResample::DoesNormalize() const
 
 void CActiveAEBufferPoolResample::ForceResampler(bool force)
 {
+  // a pool whose output is in its input's format has no resampler until it is asked for one
+  if (force && !m_resampler)
+    m_changeResampler = true;
   m_forceResampler = force;
 }
 

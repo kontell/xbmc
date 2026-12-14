@@ -117,10 +117,14 @@ protected:
   XbmcThreads::EndTime<> m_syncTimer;
 
   int m_synctype;
+  bool m_displayClock = false; // "Sync playback to display", as the stream was opened
   int m_prevsynctype;
 
   bool m_holdPending{false};
   double m_holdDelivered{0.0};
+  // the stream's details are to be told again, after this much audio for a sink made during play
+  bool m_infoPending{false};
+  double m_infoDelivered{0.0};
   //! Set by the player thread, taken by this one at the first frame of the playback
   std::atomic<bool> m_playbackStart{false};
 
