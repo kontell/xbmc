@@ -13,6 +13,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 
     <uses-feature
         android:name="android.hardware.bluetooth"
@@ -100,6 +101,11 @@
             android:process=":restart"
             android:screenOrientation="sensorLandscape"
             android:theme="@style/AppTheme" />
+
+        <service
+            android:name=".ShutdownService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
 
         <!--
              Our activity is the built-in NativeActivity framework class.
