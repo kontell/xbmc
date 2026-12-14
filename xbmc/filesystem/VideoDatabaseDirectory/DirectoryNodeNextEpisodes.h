@@ -1,0 +1,23 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#pragma once
+
+#include "DirectoryNode.h"
+
+namespace XFILE::VIDEODATABASEDIRECTORY
+{
+class CDirectoryNodeNextEpisodes : public CDirectoryNode
+{
+public:
+  CDirectoryNodeNextEpisodes(const std::string& strName, CDirectoryNode* pParent);
+
+protected:
+  bool GetContent(CFileItemList& items) const override;
+};
+} // namespace XFILE::VIDEODATABASEDIRECTORY
