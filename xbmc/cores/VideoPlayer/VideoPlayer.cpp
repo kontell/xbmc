@@ -6387,8 +6387,9 @@ double CVideoPlayer::GetCaughtUpClock()
 
 bool CVideoPlayer::CanTempo()
 {
-  return CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
-      CSettings::SETTING_VIDEOPLAYER_USEDISPLAYASCLOCK);
+  // The clock runs at the tempo and the audio is resampled to it, with the display clock or
+  // without: see CVideoPlayerAudio
+  return true;
 }
 
 int64_t CVideoPlayer::GetUpdatedTime()

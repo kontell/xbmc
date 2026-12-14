@@ -340,6 +340,8 @@ void CAudioSinkAE::SetResampleMode(int mode)
   {
     m_pAudioStream->SetResampleMode(mode);
   }
+  // an error reported in the mode before was that mode's to correct
+  m_syncError = 0.0;
 }
 
 double CAudioSinkAE::GetClock()

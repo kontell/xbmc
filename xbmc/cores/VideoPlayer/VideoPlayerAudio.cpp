@@ -137,7 +137,9 @@ void CVideoPlayerAudio::OpenStream(CDVDStreamInfo& hints, std::unique_ptr<CDVDAu
 
   m_prevsynctype = -1;
   m_synctype = SYNC_DISCON;
-  if (CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(CSettings::SETTING_VIDEOPLAYER_USEDISPLAYASCLOCK))
+  m_displayClock = CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+      CSettings::SETTING_VIDEOPLAYER_USEDISPLAYASCLOCK);
+  if (m_displayClock)
     m_synctype = SYNC_RESAMPLE;
   else if (m_processInfo.IsRealtimeStream())
     m_synctype = SYNC_RESAMPLE;
@@ -521,6 +523,23 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
       }
     }
 
+    // The audio is the clock at the speed it plays at, which a tempo is not: it is resampled to
+    // the clock while a tempo lasts, as it is with the display clock, and a bitstream is decoded
+    // for that long.
+    if (!m_displayClock && !m_processInfo.IsRealtimeStream())
+    {
+      const int synctype = m_speedIsTempo ? SYNC_RESAMPLE : SYNC_DISCON;
+      if (m_synctype != synctype)
+      {
+        m_synctype = synctype;
+        if (SwitchCodecIfNeeded())
+        {
+          audioframe.nb_frames = 0;
+          return false;
+        }
+      }
+    }
+
     // Display reset event has occurred
     // See if we should enable passthrough
     if (m_displayReset)
@@ -561,7 +580,11 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
       m_prevsynctype = -1;
 
       if (m_syncState == IDVDStreamPlayer::SYNC_INSYNC)
+      {
         m_audioSink.Resume();
+        m_infoPending = true;
+        m_infoDelivered = 0.0;
+      }
     }
 
     m_audioSink.SetDynamicRangeCompression(
@@ -609,6 +632,23 @@ bool CVideoPlayerAudio::ProcessDecoderOutput(DVDAudioFrame &audioframe)
       m_holdPending = false;
       if (m_audioSink.HasSinkFormatChanged())
         m_messageParent.Put(std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_AUDIO_FORMAT_CHANGE));
+    }
+  }
+
+  // A sink made during play, as for a bitstream decoded while a tempo lasts, has the engine drop
+  // the stream's details when it takes the new format. It has by the time it has taken audio:
+  // more has gone in than the stream holds.
+  if (m_infoPending && framesOutput > 0 && audioframe.nb_frames > 0)
+  {
+    m_infoDelivered +=
+        audioframe.duration * (static_cast<double>(framesOutput) / audioframe.nb_frames);
+    if (m_infoDelivered > m_audioSink.GetCacheTotal() * DVD_TIME_BASE)
+    {
+      m_infoPending = false;
+      m_processInfo.SetAudioChannels(audioframe.format.m_channelLayout);
+      m_processInfo.SetAudioSampleRate(audioframe.format.m_sampleRate);
+      m_processInfo.SetAudioBitsPerSample(audioframe.bits_per_sample);
+      m_processInfo.SetAudioDecoderName(m_pAudioCodec->GetName());
     }
   }
 
