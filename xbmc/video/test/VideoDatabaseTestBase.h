@@ -13,6 +13,7 @@
 #include "dbwrappers/test/DatabaseTestUtils.h"
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
+#include "filesystem/PluginDirectory.h"
 #include "filesystem/SpecialProtocol.h"
 #include "test/TestUtils.h"
 #include "utils/Artwork.h"
@@ -21,10 +22,29 @@
 #include "video/VideoDatabase.h"
 #include "video/VideoManagerTypes.h"
 
+#include <functional>
+#include <map>
 #include <string>
 #include <utility>
 
 #include <gtest/gtest.h>
+
+/*!
+ * \brief Answers for the plugins of a test, which has none to ask.
+ */
+class CTestVideoDatabase : public CVideoDatabase
+{
+public:
+  std::map<std::string, XFILE::PluginItemExists, std::less<>> m_pluginAnswers;
+
+protected:
+  XFILE::PluginItemExists CheckPluginItemExists(const std::string& content,
+                                                const std::string& path) const override
+  {
+    const auto answer{m_pluginAnswers.find(path)};
+    return answer == m_pluginAnswers.end() ? XFILE::PluginItemExists::UNKNOWN : answer->second;
+  }
+};
 
 /*!
  * \brief A fixture holding a private video database in special://temp/, and a folder there for the
@@ -112,7 +132,7 @@ protected:
     return m_db.AddFile(path);
   }
 
-  CVideoDatabase m_db;
+  CTestVideoDatabase m_db;
   //! A folder of the test's own in special://temp/, which goes with the test
   std::string m_root;
 
