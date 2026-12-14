@@ -69,11 +69,13 @@ inline int AddEpisode(CVideoDatabase& db,
                       int idShow,
                       const std::string& fileAndPath,
                       int episode,
-                      const std::string& title = "")
+                      const std::string& title = "",
+                      const std::vector<std::string>& tags = {})
 {
   CVideoInfoTag tag{VideoTag(db, fileAndPath, title)};
   tag.m_iSeason = 1;
   tag.m_iEpisode = episode;
+  tag.SetTags(tags);
   return db.SetDetailsForEpisode(tag, ART::Artwork{}, idShow);
 }
 } // namespace KODI::TEST

@@ -390,7 +390,7 @@ const WhereCase EPISODES_RULES[] = {
     {"episodes", R"({"field":"genre","operator":"is","value":"Drama"})",
      R"sql((( EXISTS (SELECT 1 FROM genre_link         JOIN genre ON genre.genre_id=genre_link.genre_id         WHERE genre_link.media_id=episode_view.idShow AND genre.name  LIKE 'Drama' AND genre_link.media_type = 'tvshow'))))sql"},
     {"episodes", R"({"field":"tag","operator":"is","value":"Favourite"})",
-     R"sql((( EXISTS (SELECT 1 FROM tag_link         JOIN tag ON tag.tag_id=tag_link.tag_id         WHERE tag_link.media_id=episode_view.idShow AND tag.name  LIKE 'Favourite' AND tag_link.media_type = 'tvshow'))))sql"},
+     R"sql((( ( EXISTS (SELECT 1 FROM tag_link         JOIN tag ON tag.tag_id=tag_link.tag_id         WHERE tag_link.media_id=episode_view.idEpisode AND tag.name  LIKE 'Favourite' AND tag_link.media_type = 'episode') OR EXISTS (SELECT 1 FROM tag_link         JOIN tag ON tag.tag_id=tag_link.tag_id         WHERE tag_link.media_id=episode_view.idShow AND tag.name  LIKE 'Favourite' AND tag_link.media_type = 'tvshow')))))sql"},
     {"episodes", R"({"field":"director","operator":"is","value":"Jane"})",
      R"sql((( EXISTS (SELECT 1 FROM director_link         JOIN actor ON actor.actor_id=director_link.actor_id         WHERE director_link.media_id=episode_view.idEpisode AND actor.name  LIKE 'Jane' AND director_link.media_type = 'episode'))))sql"},
     {"episodes", R"({"field":"actor","operator":"is","value":"Joe"})",

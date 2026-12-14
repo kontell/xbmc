@@ -219,8 +219,11 @@ std::string RuleClause(const MEDIA::CLibraryQueryRule& rule,
       query = negate + LinkClause("genre", "genre", MEDIA::TYPE::TV_SHOW,
                                   (table + ".idShow").c_str(), parameter);
     else if (field == Field::TAG)
-      query = negate + LinkClause("tag", "tag", MEDIA::TYPE::TV_SHOW, (table + ".idShow").c_str(),
-                                  parameter);
+      query =
+          negate + " (" +
+          LinkClause("tag", "tag", MEDIA::TYPE::EPISODE, Column(Field::ID, type), parameter) +
+          " OR" +
+          LinkClause("tag", "tag", MEDIA::TYPE::TV_SHOW, table + ".idShow", parameter) + ")";
     else if (field == Field::DIRECTOR)
       query = negate + LinkClause("director", "actor", MEDIA::TYPE::EPISODE,
                                   Column(Field::ID, type), parameter);
