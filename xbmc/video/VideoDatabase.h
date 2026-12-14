@@ -1835,4 +1835,7 @@ private:
   std::map<std::string, CDateTime, std::less<>> m_preparedDatesAdded;
   //! \brief The date \p path is added with: \p dateAdded, else the one prepared, else read now
   CDateTime DateAddedOf(const std::string& path, const CDateTime& dateAdded) const;
+
+  //! Set while RemoveContentForPath() removes items, which it announces as one transaction
+  bool m_removingContent{false};
 };
