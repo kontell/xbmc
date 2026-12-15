@@ -19,14 +19,15 @@ import android.app.job.JobInfo;
 import android.app.job.JobScheduler;
 import android.content.ComponentName;
 import android.content.ContentUris;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.VectorDrawable;
 import android.media.tv.TvContract;
 import android.net.Uri;
 import android.os.Build;
@@ -44,6 +45,9 @@ import @APP_PACKAGE@.channels.SyncChannelJobService;
 import @APP_PACKAGE@.channels.SyncProgramsJobService;
 import @APP_PACKAGE@.channels.model.Subscription;
 
+import java.io.IOException;
+import java.io.InputStream;
+
 /**
  * Manages interactions with the TV Provider.
  */
@@ -54,6 +58,9 @@ public class TvUtil
   private static final int CHANNEL_JOB_ID = 500;
   private static final int CHANNEL_TRIGGERED_JOB_ID_OFFSET = 1000;
   private static final int CHANNEL_TIMED_JOB_ID_OFFSET = 2000;
+
+  // In pixels. The TV Provider scales down logos larger than 256.
+  private static final int LOGO_SIZE = 240;
 
   private static final String[] CHANNELS_PROJECTION = {
           TvContractCompat.Channels._ID,
@@ -97,21 +104,10 @@ public class TvUtil
       } while (cursor.moveToNext());
     }
 
-    Intent playlistIntent = new Intent(context, Splash.class);
-    if (subscription.getUri().isEmpty())
-    {
-      playlistIntent.setAction(Intent.ACTION_VIEW);
-    }
-    else
-    {
-      playlistIntent.setAction(Intent.ACTION_GET_CONTENT);
-      playlistIntent.setData(Uri.parse(Uri.parse(subscription.getUri()).getFragment()));
-    }
-
     Channel.Builder builder = new Channel.Builder();
     builder.setType(TvContractCompat.Channels.TYPE_PREVIEW)
             .setDisplayName(subscription.getName())
-            .setAppLinkIntent(playlistIntent);
+            .setAppLinkIntent(buildAppLinkIntent(context, subscription));
 
     Log.d(TAG, "TvUtil: Creating channel: " + subscription.getName());
     Uri channelUrl = null;
@@ -140,6 +136,51 @@ public class TvUtil
     return channelId;
   }
 
+  private static Intent buildAppLinkIntent(Context context, Subscription subscription)
+  {
+    Intent intent = new Intent(context, Splash.class);
+    if (subscription.getUri().isEmpty())
+    {
+      intent.setAction(Intent.ACTION_VIEW);
+    }
+    else
+    {
+      intent.setAction(Intent.ACTION_GET_CONTENT);
+      intent.setData(Uri.parse(Uri.parse(subscription.getUri()).getFragment()));
+    }
+    return intent;
+  }
+
+  /**
+   * Links a channel to its source, which can be another one of the same name.
+   *
+   * @param context      used for accessing the TV Provider.
+   * @param subscription of the channel.
+   */
+  @WorkerThread
+  public static void updateChannelLink(Context context, Subscription subscription)
+  {
+    String link = buildAppLinkIntent(context, subscription).toUri(Intent.URI_INTENT_SCHEME);
+    Uri channelUri = TvContractCompat.buildChannelUri(subscription.getChannelId());
+    try (Cursor cursor =
+                 context.getContentResolver()
+                         .query(
+                                 channelUri,
+                                 new String[] {TvContractCompat.Channels.COLUMN_APP_LINK_INTENT_URI},
+                                 null,
+                                 null,
+                                 null))
+    {
+      if (cursor == null || !cursor.moveToFirst() || link.equals(cursor.getString(0)))
+        return;
+    }
+
+    Log.d(TAG, "TvUtil: Updating the link of channel: " + subscription.getChannelId());
+    ContentValues values = new ContentValues();
+    values.put(TvContractCompat.Channels.COLUMN_APP_LINK_INTENT_URI, link);
+    context.getContentResolver().update(channelUri, values, null, null);
+  }
+
   public static int getNumberOfChannels(Context context)
   {
     Cursor cursor =
@@ -154,7 +195,7 @@ public class TvUtil
   }
 
   /**
-   * Converts a resource into a {@link Bitmap}. If the resource is a vector drawable, it will be
+   * Converts a resource into a {@link Bitmap}. If the resource is an adaptive icon, it will be
    * drawn into a new Bitmap. Otherwise the {@link BitmapFactory} will decode the resource.
    *
    * @param context    used for getting the drawable from resources.
@@ -165,16 +206,18 @@ public class TvUtil
   public static Bitmap convertToBitmap(Context context, int resourceId)
   {
     Drawable drawable = context.getDrawable(resourceId);
-    if (drawable instanceof VectorDrawable)
+    if (drawable instanceof AdaptiveIconDrawable)
     {
-      Bitmap bitmap =
-              Bitmap.createBitmap(
-                      drawable.getIntrinsicWidth(),
-                      drawable.getIntrinsicHeight(),
-                      Bitmap.Config.ARGB_8888);
+      // Without the icon's mask, as a launcher gives the logo a shape of its own
+      AdaptiveIconDrawable icon = (AdaptiveIconDrawable) drawable;
+      Bitmap bitmap = Bitmap.createBitmap(LOGO_SIZE, LOGO_SIZE, Bitmap.Config.ARGB_8888);
       Canvas canvas = new Canvas(bitmap);
-      drawable.setBounds(0, 0, canvas.getWidth(), canvas.getHeight());
-      drawable.draw(canvas);
+      int inset = Math.round(LOGO_SIZE * AdaptiveIconDrawable.getExtraInsetFraction());
+      for (Drawable layer : new Drawable[] {icon.getBackground(), icon.getForeground()})
+      {
+        layer.setBounds(-inset, -inset, LOGO_SIZE + inset, LOGO_SIZE + inset);
+        layer.draw(canvas);
+      }
       return bitmap;
     }
 
@@ -192,6 +235,33 @@ public class TvUtil
       if (!Main.isShuttingDown())
         scheduler.schedule(job);
     }
+  }
+
+  /**
+   * Gives a channel its logo, unless it has that one already.
+   *
+   * @param context    used for accessing the TV Provider.
+   * @param channelId  of the channel.
+   * @param resourceId of the logo.
+   */
+  @WorkerThread
+  public static void updateChannelLogo(Context context, long channelId, int resourceId)
+  {
+    Bitmap logo = convertToBitmap(context, resourceId);
+    try (InputStream stream =
+                 context.getContentResolver().openInputStream(TvContractCompat.buildChannelLogoUri(channelId)))
+    {
+      Bitmap current = BitmapFactory.decodeStream(stream);
+      if (current != null && current.sameAs(logo))
+        return;
+    }
+    catch (IOException e)
+    {
+      Log.d(TAG, "TvUtil: No logo for channel: " + channelId);
+    }
+
+    Log.d(TAG, "TvUtil: Storing the logo of channel: " + channelId);
+    ChannelLogoUtils.storeChannelLogo(context, channelId, logo);
   }
 
   /**
