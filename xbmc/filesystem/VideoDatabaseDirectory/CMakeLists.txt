@@ -1,4 +1,5 @@
 set(SOURCES DirectoryNode.cpp
+            DirectoryNodeWatchNext.cpp
             DirectoryNodeEpisodes.cpp
             DirectoryNodeGrouped.cpp
             DirectoryNodeInProgressTvShows.cpp
@@ -6,6 +7,7 @@ set(SOURCES DirectoryNode.cpp
             DirectoryNodeMovieAssets.cpp
             DirectoryNodeMoviesOverview.cpp
             DirectoryNodeMusicVideosOverview.cpp
+            DirectoryNodeNextEpisodes.cpp
             DirectoryNodeOverview.cpp
             DirectoryNodeRecentlyAddedEpisodes.cpp
             DirectoryNodeRecentlyAddedMovies.cpp
@@ -19,6 +21,7 @@ set(SOURCES DirectoryNode.cpp
             QueryParams.cpp)
 
 set(HEADERS DirectoryNode.h
+            DirectoryNodeWatchNext.h
             DirectoryNodeEpisodes.h
             DirectoryNodeGrouped.h
             DirectoryNodeInProgressTvShows.h
@@ -26,6 +29,7 @@ set(HEADERS DirectoryNode.h
             DirectoryNodeMovieAssets.h
             DirectoryNodeMoviesOverview.h
             DirectoryNodeMusicVideosOverview.h
+            DirectoryNodeNextEpisodes.h
             DirectoryNodeOverview.h
             DirectoryNodeRecentlyAddedEpisodes.h
             DirectoryNodeRecentlyAddedMovies.h

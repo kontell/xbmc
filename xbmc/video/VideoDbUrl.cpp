@@ -59,6 +59,7 @@ bool CVideoDbUrl::parse()
     case NodeType::EPISODES:
     case NodeType::RECENTLY_ADDED_EPISODES:
     case NodeType::INPROGRESS_TVSHOWS:
+    case NodeType::NEXT_EPISODES:
       m_type = CONTENT::TVSHOWS;
       break;
 
@@ -100,6 +101,7 @@ bool CVideoDbUrl::parse()
 
     case NodeType::EPISODES:
     case NodeType::RECENTLY_ADDED_EPISODES:
+    case NodeType::NEXT_EPISODES:
       m_type = CONTENT::TVSHOWS;
       m_itemType = CONTENT::EPISODES;
       break;
