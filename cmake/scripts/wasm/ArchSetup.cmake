@@ -52,6 +52,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
     "SHELL:-sOFFSCREEN_FRAMEBUFFER=1"
     "SHELL:-sGL_SUPPORT_EXPLICIT_SWAP_CONTROL=1"
     "SHELL:-lidbfs.js"
+    "SHELL:-sLZ4"
     "SHELL:-lembind"
     # kodi_pre.js uses Module.ccall('kodi_wasm_dispatch_paste', ...) for clipboard paste.
     "SHELL:-sEXPORTED_RUNTIME_METHODS=ccall,cwrap"
@@ -64,6 +65,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
     # implementation in ordinary browsers.
     "SHELL:--js-library ${CMAKE_SOURCE_DIR}/xbmc/platform/wasm/network/tizen_sockets.js"
     "SHELL:--js-library ${CMAKE_SOURCE_DIR}/xbmc/cores/VideoPlayer/DVDCodecs/Video/webcodecs_bridge.js"
+    "SHELL:--js-library ${CMAKE_SOURCE_DIR}/xbmc/platform/wasm/device_folder.js"
     # Media backends: the <video> layer, Media Source Extensions and Samsung's Tizen WASM
     # Player, which is unused outside Samsung TVs.
     "SHELL:--js-library ${CMAKE_SOURCE_DIR}/xbmc/platform/wasm/media_layer.js"
@@ -135,9 +137,14 @@ foreach(_dir addons media system userdata)
   add_link_options("SHELL:--preload-file ${WASM_PRELOAD_ROOT}/${_dir}@${WASM_VFS_PREFIX}/${_dir}")
 endforeach()
 
+# Binary add-ons built by the depends system install here.
+if(EXISTS ${DEPENDS_PATH}/addons)
+  add_link_options("SHELL:--preload-file ${DEPENDS_PATH}/addons@${WASM_VFS_PREFIX}/addons")
+endif()
+
 set(ENABLE_UPNP OFF CACHE BOOL "UPnP not available in browser" FORCE)
 set(ENABLE_TESTING OFF CACHE BOOL "Tests do not run in browser" FORCE)
-set(ADDONS_CONFIGURE_AT_STARTUP OFF CACHE BOOL "Binary addons not dynamically loaded in WASM" FORCE)
+set(ADDONS_CONFIGURE_AT_STARTUP OFF CACHE BOOL "Do not configure binary addons at startup in WASM" FORCE)
 set(ENABLE_OPTICAL OFF CACHE BOOL "No optical drives in browser" FORCE)
 set(ENABLE_DVDCSS OFF CACHE BOOL "libdvdcss disabled for WASM" FORCE)
 set(ENABLE_AIRTUNES OFF CACHE BOOL "AirTunes not available in browser" FORCE)

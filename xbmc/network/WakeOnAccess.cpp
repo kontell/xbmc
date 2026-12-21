@@ -113,6 +113,7 @@ static UPnPServer* LookupUPnPServer(std::vector<UPnPServer>& list, const std::st
   return serverIt != list.end() ? &(*serverIt) : nullptr;
 }
 
+#ifdef HAS_UPNP
 static void AddOrUpdateUPnPServer(std::vector<UPnPServer>& list, const UPnPServer& server)
 {
   auto serverIt = find(list.begin(), list.end(), server);
@@ -126,6 +127,7 @@ static void AddOrUpdateUPnPServer(std::vector<UPnPServer>& list, const UPnPServe
 
   ShowDiscoveryMessage(__FUNCTION__, server.m_name.c_str(), addNewEntry);
 }
+#endif
 
 static void AddMatchingUPnPServers(std::vector<UPnPServer>& list, const std::string& host, const std::string& mac, const CDateTimeSpan& wakeupDelay)
 {
@@ -452,6 +454,8 @@ CWakeOnAccess::CWakeOnAccess()
   , m_netsettle_ms(DEFAULT_NETWORK_SETTLE_MS)  // wait for network to settle
 {
 }
+
+CWakeOnAccess::~CWakeOnAccess() = default;
 
 CWakeOnAccess &CWakeOnAccess::GetInstance()
 {

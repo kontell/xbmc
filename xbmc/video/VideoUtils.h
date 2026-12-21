@@ -173,6 +173,17 @@ ResumeInformation GetItemResumeInformation(const CFileItem& item);
 std::shared_ptr<CFileItem> LoadVideoFilesFolderInfo(const CFileItem& folder);
 
 /*!
+ \brief A refresh adds a library item again with a new id, which its videodb:// path holds
+ \param item the refreshed item
+ \param oldDbId the item's id before the refresh
+ \param oldShowId the id of a season's show before the refresh
+ \return a copy of the item under the path of its new id, or the item if its path keeps no id
+ */
+std::shared_ptr<CFileItem> UpdateMediaId(const std::shared_ptr<CFileItem>& item,
+                                         int oldDbId,
+                                         int oldShowId = -1);
+
+/*!
  \brief Reduce an edition name to its lower case words, so that two can be compared regardless of
  the punctuation and separators a filesystem allows (ex. "Director's Cut" vs "Directors.Cut").
  Apostrophes are dropped and every other punctuation character becomes a word separator. Non-ascii
@@ -197,8 +208,18 @@ std::string NormaliseEditionName(const std::string& name);
 std::string FindEditionInName(const std::string& name, const std::vector<std::string>& editions);
 
 /*!
+ \brief Whether the item plays a path its own file was resolved to, as an add-on's item (plugin://)
+ or a .strm file does. That path belongs to the add-on or the stream, so the library keeps the
+ item's own file rather than store it.
+ \param item [in] The item played
+ \return True if the item plays a resolved path
+ */
+bool PlaysResolvedPath(const CFileItem& item);
+
+/*!
  \brief Whether the playlist chosen for an item can be saved to the library, ie. there is a library
- record to point at it and the profile is allowed to change it.
+ record to point at it, the item plays its own file rather than one it was resolved to, and the
+ profile is allowed to change it.
  \return True if a chosen playlist can be saved
  */
 bool CanSaveDiscPlaylist(const CFileItem& item);

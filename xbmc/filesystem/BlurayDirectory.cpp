@@ -98,9 +98,9 @@ std::string GetCachePath(const CURL& url, const std::string& realPath)
 //! while its index or image is unchanged
 void CheckCachedDisc(const std::string& cachePath, const std::string& discFile)
 {
-  if (struct __stat64 st{}; CFile::Stat(discFile, &st) == 0)
-    CServiceBroker::GetBlurayDiscCache()->CheckDisc(cachePath,
-                                                    fmt::format("{}:{}", st.st_mtime, st.st_size));
+  const std::string fingerprint{CBlurayDiscCache::GetFingerprint(discFile)};
+  if (!fingerprint.empty())
+    CServiceBroker::GetBlurayDiscCache()->CheckDisc(cachePath, fingerprint);
 }
 
 bool GetPlaylistInfoFromCache(const CURL& url,
@@ -953,7 +953,7 @@ bool CBlurayDirectory::GetDirectory(const CURL& url, CFileItemList& items)
   // (so properly recognised in cache as bluray:// files for CFile:Exists() etc..)
   CURL url3{m_url};
   const std::string baseFileName{url3.GetFileName()};
-  for (const auto& item : items)
+  for (auto& item : items)
   {
     std::string path{item->GetPath()};
     URIUtils::RemoveSlashAtEnd(path);
@@ -963,12 +963,11 @@ bool CBlurayDirectory::GetDirectory(const CURL& url, CFileItemList& items)
       URIUtils::AddSlashAtEnd(fileName);
 
     url3.SetFileName(URIUtils::AddFileToFolder(baseFileName, fileName));
-    item->SetPath(url3.Get());
+    item = std::make_shared<CFileItem>(*item, url3.Get());
   }
 
   url3.SetFileName("menu");
-  const std::shared_ptr<CFileItem> item{std::make_shared<CFileItem>()};
-  item->SetPath(url3.Get());
+  const std::shared_ptr<CFileItem> item{std::make_shared<CFileItem>(url3.Get(), "")};
   items.Add(item);
 
   return true;
@@ -982,7 +981,7 @@ void CBlurayDirectory::SetRealPath(const std::string& root)
     m_realPath = fileHandler->ResolveMountPoint(root);
 
 #if defined(HAS_UDFREAD)
-  m_udfMount.emplace(root);
+  m_udfKeep.emplace(root);
 #endif
 }
 

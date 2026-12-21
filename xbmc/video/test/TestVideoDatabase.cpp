@@ -2723,6 +2723,35 @@ TEST_F(TestVideoDatabase, RevertingAPlaylistMovesItsMovieToTheDisc)
   EXPECT_EQ(disc, reverted[0].details.m_strFileNameAndPath);
 }
 
+TEST_F(TestVideoDatabase, AnAddonItemPlayedFromADiscImageKeepsItsFile)
+{
+  // The add-on resolved its item to an image on a web server, and the playlist picked points the
+  // item's dynamic path at the image's playlist
+  const std::string file{"plugin://plugin.video.test/?id=1"};
+  const std::string playlist{
+      URIUtils::GetBlurayPlaylistPath("http://server/Videos/1/stream.iso?static=true", 800)};
+  const int idMovie{AddMovie(file)};
+  ASSERT_GT(idMovie, 0);
+  CVideoInfoTag tag;
+  ASSERT_TRUE(m_db.GetMovieInfo("", tag, idMovie));
+
+  // Played by its file, and as a library listing holds it
+  for (const std::string& path : {file, StringUtils::Format("videodb://movies/titles/{}", idMovie)})
+  {
+    SCOPED_TRACE(path);
+    CFileItem item{tag};
+    item.SetPath(path);
+    item.SetDynPath(playlist);
+    item.SetProperty(KODI::ITEM::PROPERTY::NEW_PLAYLIST_PATH, true);
+
+    EXPECT_FALSE(CVideoDatabase::PlayedItemMovesFile(item));
+    EXPECT_FALSE(m_db.MoveFileOfPlayedItem(item, playlist));
+    CVideoInfoTag kept;
+    ASSERT_TRUE(m_db.GetMovieInfo("", kept, idMovie));
+    EXPECT_EQ(file, kept.m_strFileNameAndPath);
+  }
+}
+
 TEST_F(TestVideoDatabase, APlayedItemMovesToTheFileItWasPlayedFromOnlyWhenThatChanged)
 {
   const int idMovie{AddMovie("/movies/Film.mkv")};
@@ -3149,6 +3178,107 @@ TEST_F(TestVideoDatabase, SetFileForMediaRepointsAnExtra)
   KODI::ART::Artwork art;
   EXPECT_TRUE(m_db.GetArtForItem(newFile, KODI::MEDIA::TYPE::VIDEO_VERSION, art));
   EXPECT_EQ(art["thumb"], "thumb.jpg");
+}
+
+TEST_F(TestVideoDatabase, SetFileForMediaKeepsTheStreamDetailsOfThePlayedPlaylist)
+{
+  const auto storeVideo{[this](int idFile, int duration)
+                        {
+                          CStreamDetails streams;
+                          auto* video{new CStreamDetailVideo()};
+                          video->m_iDuration = duration;
+                          streams.AddStream(video);
+                          return m_db.SetStreamDetailsForFileId(streams, idFile);
+                        }};
+  const std::string disc{"/movies/Film/Film.iso"};
+  const int idMovie{AddMovie(URIUtils::GetBlurayPlaylistPath(disc, 0))};
+  ASSERT_GT(idMovie, 0);
+  const int oldFile{m_db.GetFileIdByMovie(idMovie)};
+  ASSERT_TRUE(storeVideo(oldFile, 600));
+  const std::string played{URIUtils::GetBlurayPlaylistPath(disc, 2)};
+  const int playedFile{m_db.AddFile(played)};
+  ASSERT_TRUE(storeVideo(playedFile, 900));
+
+  m_db.BeginTransaction();
+  const int movedFile{m_db.SetFileForMedia(played, VideoDbContentType::MOVIES, idMovie,
+                                           CVideoDatabase::FileRecord{.m_idFile = oldFile})};
+  m_db.CommitTransaction();
+
+  ASSERT_EQ(playedFile, movedFile);
+  EXPECT_EQ(1, Rows("streamdetails", "idFile", playedFile));
+  CStreamDetails kept;
+  ASSERT_TRUE(m_db.GetStreamDetails(played, kept));
+  EXPECT_EQ(900, kept.GetVideoDuration());
+}
+
+TEST_F(TestVideoDatabase, SetFileForMediaKeepsTheSettingsOfThePlayedPlaylist)
+{
+  const std::string disc{"/movies/Film/Film.iso"};
+  const int idMovie{AddMovie(URIUtils::GetBlurayPlaylistPath(disc, 0))};
+  ASSERT_GT(idMovie, 0);
+  const int oldFile{m_db.GetFileIdByMovie(idMovie)};
+  CVideoSettings settings;
+  settings.m_ViewMode = ViewModeStretchToFill;
+  m_db.SetVideoSettings(oldFile, settings);
+
+  // Playback stores the settings of the playlist played before the movie moves to it
+  const std::string played{URIUtils::GetBlurayPlaylistPath(disc, 2)};
+  const int playedFile{m_db.AddFile(played)};
+  settings.m_ViewMode = ViewModeStretch16x9;
+  m_db.SetVideoSettings(playedFile, settings);
+
+  m_db.BeginTransaction();
+  const int movedFile{m_db.SetFileForMedia(played, VideoDbContentType::MOVIES, idMovie,
+                                           CVideoDatabase::FileRecord{.m_idFile = oldFile})};
+  // A file without settings takes them
+  const int nextFile{m_db.SetFileForMedia(URIUtils::GetBlurayPlaylistPath(disc, 3),
+                                          VideoDbContentType::MOVIES, idMovie,
+                                          CVideoDatabase::FileRecord{.m_idFile = movedFile})};
+  m_db.CommitTransaction();
+
+  ASSERT_EQ(playedFile, movedFile);
+  ASSERT_GT(nextFile, 0);
+  EXPECT_EQ(nextFile, m_db.GetFileIdByMovie(idMovie));
+  EXPECT_EQ(0, Rows("settings", "idFile", oldFile));
+  CVideoSettings kept;
+  ASSERT_TRUE(m_db.GetVideoSettings(nextFile, kept));
+  EXPECT_EQ(ViewModeStretch16x9, kept.m_ViewMode);
+}
+
+// The other episode of a multi-episode file keeps the file, and its settings
+TEST_F(TestVideoDatabase, SetFileForMediaLeavesTheSettingsOfAFileStillInUse)
+{
+  const int idShow{AddTvShow("/tv/Show/")};
+  ASSERT_GT(idShow, 0);
+  const std::string disc{"/tv/Show/Show S01E01E02.iso"};
+  int idEpisode{-1};
+  for (const int episode : {1, 2})
+  {
+    CVideoInfoTag tag{Tag(disc)};
+    tag.m_iSeason = 1;
+    tag.m_iEpisode = episode;
+    idEpisode = m_db.AddNewEpisode(idShow, tag);
+    ASSERT_GT(m_db.SetDetailsForEpisode(tag, KODI::ART::Artwork{}, idShow, idEpisode), 0);
+  }
+  const int sharedFile{m_db.AddFile(disc)};
+  CVideoSettings settings;
+  settings.m_ViewMode = ViewModeStretchToFill;
+  m_db.SetVideoSettings(sharedFile, settings);
+
+  const std::string played{URIUtils::GetBlurayPlaylistPath(disc, 2)};
+  const int playedFile{m_db.AddFile(played)};
+  settings.m_ViewMode = ViewModeStretch16x9;
+  m_db.SetVideoSettings(playedFile, settings);
+
+  m_db.BeginTransaction();
+  const int newFile{m_db.SetFileForMedia(played, VideoDbContentType::EPISODES, idEpisode,
+                                         CVideoDatabase::FileRecord{.m_idFile = sharedFile})};
+  m_db.CommitTransaction();
+
+  ASSERT_EQ(playedFile, newFile);
+  CVideoSettings kept;
+  ASSERT_TRUE(m_db.GetVideoSettings(sharedFile, kept));
+  EXPECT_EQ(ViewModeStretchToFill, kept.m_ViewMode);
 }
 
 // The search's path for an extra ends in its file id, so the extra is played from its file

@@ -29,6 +29,7 @@
 #include "guilib/GUIWindowManager.h"
 #include "input/actions/Action.h"
 #include "input/actions/ActionIDs.h"
+#include "messaging/ApplicationMessenger.h"
 #include "messaging/helpers/DialogOKHelper.h"
 #include "network/GUIDialogNetworkSetup.h"
 #include "network/Network.h"
@@ -38,6 +39,7 @@
 #include "settings/MediaSourceSettings.h"
 #include "settings/SettingsComponent.h"
 #include "storage/MediaManager.h"
+#include "threads/IRunnable.h"
 #include "utils/ArtTypes.h"
 #include "utils/DefaultArt.h"
 #include "utils/FileExtensionProvider.h"
@@ -45,6 +47,14 @@
 #include "utils/URIUtils.h"
 #include "utils/Variant.h"
 #include "utils/log.h"
+
+#include <algorithm>
+#include <utility>
+
+namespace
+{
+constexpr const char* ADD_DEVICE_FOLDER_PATH = "adddevicefolder://";
+} // namespace
 
 using namespace KODI::MESSAGING;
 using namespace XFILE;
@@ -105,6 +115,9 @@ bool CGUIDialogFileBrowser::OnAction(const CAction &action)
 
       return OnPopupMenu(iItem);
     }
+    if (m_addNetworkShareEnabled &&
+        CServiceBroker::GetMediaManager().CanRemoveLocalDrive(m_selectedPath))
+      return OnRemoveLocalDrive();
 
     return false;
   }
@@ -166,9 +179,9 @@ bool CGUIDialogFileBrowser::OnMessage(CGUIMessage& message)
       }
 
       // find the parent folder if we are a file browser (don't do this for folders)
-      m_Directory->SetPath(m_selectedPath);
+      *m_Directory = CFileItem{*m_Directory, m_selectedPath};
       if (!m_browsingForFolders && !bIsDir)
-        m_Directory->SetPath(URIUtils::GetParentPath(m_selectedPath));
+        *m_Directory = CFileItem{*m_Directory, URIUtils::GetParentPath(m_selectedPath)};
       Update(m_Directory->GetPath());
       m_viewControl.SetSelectedItem(m_selectedPath);
       return CGUIDialog::OnMessage(message);
@@ -289,7 +302,7 @@ bool CGUIDialogFileBrowser::OnMessage(CGUIMessage& message)
             else
             {
               m_history.ClearPathHistory();
-              m_Directory->SetPath("");
+              *m_Directory = CFileItem{*m_Directory, ""};
             }
           }
         }
@@ -309,8 +322,19 @@ bool CGUIDialogFileBrowser::OnMessage(CGUIMessage& message)
       {
         if (IsActive())
         {
-          if((message.GetStringParam() == m_Directory->GetPath()) ||
-             (m_Directory->IsMultiPath() && XFILE::CMultiPathDirectory::HasPath(m_Directory->GetPath(), message.GetStringParam())))
+          if (m_listing)
+          {
+            // For any path, as the running listing may be for it. Updating now would start a
+            // second listing on m_rootDir, which would release the directory the running one
+            // still uses.
+            if (std::ranges::find(m_deferredPathUpdates, message.GetStringParam()) ==
+                m_deferredPathUpdates.end())
+              m_deferredPathUpdates.emplace_back(message.GetStringParam());
+          }
+          else if ((message.GetStringParam() == m_Directory->GetPath()) ||
+                   (m_Directory->IsMultiPath() &&
+                    XFILE::CMultiPathDirectory::HasPath(m_Directory->GetPath(),
+                                                        message.GetStringParam())))
           {
             int iItem = m_viewControl.GetSelectedItem();
             Update(m_Directory->GetPath());
@@ -364,8 +388,34 @@ void CGUIDialogFileBrowser::Update(const std::string &strDirectory)
     CFileItemList items;
     std::string strParentPath;
 
-    CGetDirectoryItems runnable(m_rootDir, pathToUrl, items, m_useFileDirectories, false);
-    if (!CGUIDialogBusy::Wait(&runnable, 100, true))
+    // Listed by reference, so a retry can drop the credentials of the path
+    CURL url(pathToUrl);
+    // Keeps the directory implementation, which holds what it needs from the user (a login)
+    CGetDirectoryItems runnable(m_rootDir, url, items, m_useFileDirectories, true);
+    // A sources or media change lists the root while this listing waits, which doesn't use the
+    // directory implementation: only the outermost listing asks, releases it and ends the deferral
+    const bool nested = m_listing;
+    m_listing = true;
+    bool finished = CGUIDialogBusy::Wait(&runnable, 100, true);
+    // The listing runs on another thread, which can't ask, so ask here and list again until it
+    // works or the user cancels
+    while (!nested && finished && !runnable.GetResult() &&
+           CServiceBroker::GetAppMessenger()->IsProcessThread() && m_rootDir.GetDirImpl() &&
+           m_rootDir.GetDirImpl()->ProcessRequirements())
+    {
+      // A path with credentials skips the password manager, which holds the login just entered
+      url.SetDomain("");
+      url.SetUserName("");
+      url.SetPassword("");
+      finished = CGUIDialogBusy::Wait(&runnable, 100, true);
+    }
+    if (!nested)
+    {
+      m_rootDir.ReleaseDirImpl();
+      m_listing = false;
+      ResendDeferredPathUpdates();
+    }
+    if (!finished)
     {
       // cancelled
       return;
@@ -388,8 +438,7 @@ void CGUIDialogFileBrowser::Update(const std::string &strDirectory)
     {
       if (URIUtils::GetParentPath(strDirectory, strParentPath))
       {
-        auto pItem = std::make_shared<CFileItem>("..");
-        pItem->SetPath(strParentPath);
+        auto pItem = std::make_shared<CFileItem>(strParentPath, "..");
         pItem->SetFolder(true);
         pItem->SetIsShareOrDrive(false);
         items.AddFront(pItem, 0);
@@ -400,7 +449,6 @@ void CGUIDialogFileBrowser::Update(const std::string &strDirectory)
       // yes, this is the root of a share
       // add parent path to the virtual directory
       auto pItem = std::make_shared<CFileItem>("..");
-      pItem->SetPath("");
       pItem->SetIsShareOrDrive(false);
       pItem->SetFolder(true);
       items.AddFront(pItem, 0);
@@ -409,7 +457,7 @@ void CGUIDialogFileBrowser::Update(const std::string &strDirectory)
 
     ClearFileItems();
     m_vecItems->Copy(items);
-    m_Directory->SetPath(strDirectory);
+    *m_Directory = CFileItem{*m_Directory, strDirectory};
     m_strParentPath = strParentPath;
   }
 
@@ -439,16 +487,24 @@ void CGUIDialogFileBrowser::Update(const std::string &strDirectory)
        g_passwordManager.bMasterUser))
   { // we are in the virtual directory - add the "Add Network Location" item
     auto pItem = std::make_shared<CFileItem>(
-        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(1032));
-    pItem->SetPath("net://");
+        "net://", CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(1032));
     pItem->SetFolder(true);
     m_vecItems->Add(pItem);
+
+    // Not in a source section, where a click on a folder edits a source instead of opening it
+    if (!m_addSourceSection && CServiceBroker::GetMediaManager().CanAddLocalDrive())
+    {
+      auto deviceItem = std::make_shared<CFileItem>(
+          ADD_DEVICE_FOLDER_PATH,
+          CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(1045));
+      deviceItem->SetFolder(true);
+      m_vecItems->Add(deviceItem);
+    }
   }
   if (m_Directory->GetPath().empty() && m_addSourceSection)
   {
     auto pItem = std::make_shared<CFileItem>(
-        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(21359));
-    pItem->SetPath("source://");
+        "source://", CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(21359));
     pItem->SetFolder(true);
     m_vecItems->Add(pItem);
   }
@@ -484,6 +540,17 @@ void CGUIDialogFileBrowser::Update(const std::string &strDirectory)
     m_thumbLoader.Load(*m_vecItems);
 }
 
+void CGUIDialogFileBrowser::ResendDeferredPathUpdates()
+{
+  // Queued, so they are handled after the listing is shown, against the directory shown then
+  for (const auto& path : std::exchange(m_deferredPathUpdates, {}))
+  {
+    CGUIMessage message(GUI_MSG_NOTIFY_ALL, GetID(), 0, GUI_MSG_UPDATE_PATH);
+    message.SetStringParam(path);
+    CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(message, GetID());
+  }
+}
+
 void CGUIDialogFileBrowser::FrameMove()
 {
   int item = m_viewControl.GetSelectedItem();
@@ -501,6 +568,11 @@ void CGUIDialogFileBrowser::FrameMove()
                         CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(
                             1032)); // "Add Network Location..."
     }
+    else if (m_selectedPath == ADD_DEVICE_FOLDER_PATH)
+    {
+      SET_CONTROL_LABEL(CONTROL_LABEL_PATH,
+                        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(1045));
+    }
     else
     {
       // Update the current path label
@@ -509,7 +581,8 @@ void CGUIDialogFileBrowser::FrameMove()
       SET_CONTROL_LABEL(CONTROL_LABEL_PATH, safePath);
     }
     if ((!m_browsingForFolders && (*m_vecItems)[item]->IsFolder()) ||
-        ((*m_vecItems)[item]->GetPath() == KODI::ART::CHOICE::BROWSE))
+        ((*m_vecItems)[item]->GetPath() == KODI::ART::CHOICE::BROWSE) ||
+        ((*m_vecItems)[item]->GetPath() == ADD_DEVICE_FOLDER_PATH))
     {
       CONTROL_DISABLE(CONTROL_OK);
     }
@@ -553,6 +626,11 @@ void CGUIDialogFileBrowser::OnClick(int iItem)
     if (pItem->GetPath() == "source://")
     { // special "Add Source" item
       OnAddMediaSource();
+      return;
+    }
+    if (pItem->GetPath() == ADD_DEVICE_FOLDER_PATH)
+    {
+      OnAddDeviceFolder();
       return;
     }
     if (m_addSourceSection)
@@ -950,6 +1028,28 @@ void CGUIDialogFileBrowser::OnAddNetworkLocation()
   Update(m_vecItems->GetPath());
 }
 
+void CGUIDialogFileBrowser::OnAddDeviceFolder()
+{
+  // The user is asked outside Kodi: wait for the answer off the GUI thread.
+  struct CAddJob : IRunnable
+  {
+    void Run() override { m_added = CServiceBroker::GetMediaManager().AddLocalDrive(m_drive); }
+    bool m_added{false};
+    CMediaSource m_drive;
+  } job;
+
+  if (!CGUIDialogBusy::Wait(&job, 100, false) || !job.m_added)
+    return;
+
+  if (std::ranges::none_of(m_shares, [&job](const CMediaSource& share)
+                           { return share.strPath == job.m_drive.strPath; }))
+  {
+    m_shares.push_back(job.m_drive);
+    m_rootDir.SetSources(m_shares);
+  }
+  Update(job.m_drive.strPath);
+}
+
 void CGUIDialogFileBrowser::OnAddMediaSource()
 {
   if (CGUIDialogMediaSource::ShowAndAddMediaSource(*m_addSourceSection))
@@ -957,6 +1057,24 @@ void CGUIDialogFileBrowser::OnAddMediaSource()
     SetSources(CMediaSourceSettings::GetInstance().GetSources(*m_addSourceSection));
     Update("");
   }
+}
+
+bool CGUIDialogFileBrowser::OnRemoveLocalDrive()
+{
+  CContextButtons choices;
+  choices.Add(1, 1210); // "Remove"
+  if (CGUIDialogContextMenu::ShowAndGetChoice(choices) != 1)
+    return true;
+
+  if (!CServiceBroker::GetMediaManager().RemoveLocalDrive(m_selectedPath))
+    return true;
+
+  std::erase_if(m_shares, [this](const CMediaSource& share)
+                { return URIUtils::CompareWithoutSlashAtEnd(share.strPath, m_selectedPath); });
+  m_rootDir.SetSources(m_shares);
+  m_selectedPath.clear();
+  Update(m_Directory->GetPath());
+  return true;
 }
 
 void CGUIDialogFileBrowser::OnEditMediaSource(CFileItem* pItem)

@@ -18,6 +18,8 @@
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "filesystem/StackDirectory.h"
+#include "filesystem/VideoDatabaseDirectory.h"
+#include "filesystem/VideoDatabaseDirectory/QueryParams.h"
 #include "media/MediaType.h"
 #include "network/NetworkFileItemClassify.h"
 #include "playlists/PlayListFileItemClassify.h"
@@ -613,6 +615,53 @@ std::shared_ptr<CFileItem> LoadVideoFilesFolderInfo(const CFileItem& folder)
   return loadedItem;
 }
 
+std::shared_ptr<CFileItem> UpdateMediaId(const std::shared_ptr<CFileItem>& item,
+                                         int oldDbId,
+                                         int oldShowId /* = -1 */)
+{
+  if (!IsVideoDb(*item) || !item->HasVideoInfoTag())
+    return item;
+
+  const CVideoInfoTag& tag{*item->GetVideoInfoTag()};
+  // the path of a season holds the id of its show and its number
+  const bool isSeason{tag.GetMediaType() == MEDIA::TYPE::SEASON};
+  const int oldId{isSeason ? oldShowId : oldDbId};
+  const int newId{isSeason ? tag.m_iIdShow : tag.m_iDbId};
+  if (oldId <= 0 || newId <= 0 || newId == oldId)
+    return item;
+
+  const auto idOf{[type = tag.GetMediaType()](const std::string& path) -> long
+                  {
+                    XFILE::VIDEODATABASEDIRECTORY::CQueryParams params;
+                    XFILE::CVideoDatabaseDirectory::GetQueryParams(path, params);
+                    if (type == MEDIA::TYPE::MOVIE)
+                      return params.GetMovieId();
+                    if (type == MEDIA::TYPE::TV_SHOW || type == MEDIA::TYPE::SEASON)
+                      return params.GetTvShowId();
+                    if (type == MEDIA::TYPE::EPISODE)
+                      return params.GetEpisodeId();
+                    if (type == MEDIA::TYPE::MUSIC_VIDEO)
+                      return params.GetMVideoId();
+                    return -1;
+                  }};
+
+  // the id's segment is the first whose path carries it, and may carry the file's extension
+  CURL url{item->GetPath()};
+  std::vector<std::string> segments{StringUtils::Split(url.GetFileName(), '/')};
+  std::string path{url.GetWithoutFilename()};
+  for (auto& segment : segments)
+  {
+    path += segment + "/";
+    if (idOf(path) != oldId)
+      continue;
+
+    segment.replace(0, segment.find_first_not_of("0123456789"), std::to_string(newId));
+    url.SetFileName(StringUtils::Join(segments, "/"));
+    return std::make_shared<CFileItem>(*item, url.Get());
+  }
+  return item;
+}
+
 std::string NormaliseEditionName(const std::string& name)
 {
   std::string apostropheless{name};
@@ -656,9 +705,20 @@ std::string FindEditionInName(const std::string& name, const std::vector<std::st
   return match;
 }
 
+bool PlaysResolvedPath(const CFileItem& item)
+{
+  const auto isResolved{
+      [](const std::string& file)
+      { return URIUtils::IsPlugin(file) || URIUtils::HasExtension(file, ".strm"); }};
+
+  // An item played as a library listing holds it (videodb://) names its file only in its tag
+  return isResolved(item.GetPath()) ||
+         (item.HasVideoInfoTag() && isResolved(item.GetVideoInfoTag()->m_strFileNameAndPath));
+}
+
 bool CanSaveDiscPlaylist(const CFileItem& item)
 {
-  if (!item.HasVideoInfoTag())
+  if (!item.HasVideoInfoTag() || PlaysResolvedPath(item))
     return false;
 
   const auto profileManager{CServiceBroker::GetSettingsComponent()->GetProfileManager()};

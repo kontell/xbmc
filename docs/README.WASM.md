@@ -5,7 +5,7 @@
 
 The guide covers cross-compiling Kodi's dependencies and the application itself for the `wasm32-unknown-emscripten` target using **[Kodi's unified depends build system](../tools/depends/README.md)**, running the result in a browser, and packaging it for a Samsung TV. Please read it in full before you proceed to familiarize yourself with the build procedure.
 
-Installing the Tizen SDK, pairing a TV and creating the Samsung signing certificates are one-time steps documented separately in **[README.Tizen.md](README.Tizen.md)**. Binary add-ons are out of scope; they are not built for WASM.
+Installing the Tizen SDK, pairing a TV and creating the Samsung signing certificates are one-time steps documented separately in **[README.Tizen.md](README.Tizen.md)**.
 
 This guide targets **Emscripten SDK 7.0.4**. The host setup instructions have been tested only on **macOS**; other host operating systems are currently unverified.
 
@@ -233,6 +233,12 @@ For WASM, the toolchain (`emcc`/`em++`) is picked up from the active Emscripten 
 **[back to top](#table-of-contents)** | **[back to section top](#4-build-tools-and-dependencies)**
 
 ## 5. Build Kodi
+To include binary add-ons, build them against the WASM depends first, for example:
+```
+make -C $HOME/kodi/tools/depends/target/binary-addons ADDONS="peripheral.joystick"
+```
+They are installed in `$HOME/kodi-wasm-depends/wasm32-unknown-emscripten-release/addons` and packed into `kodi.data`, so Kodi finds them in `/kodi/addons`. CMake looks for that folder while generating the build files, so run the generation step below again after building add-ons later.
+
 Generate the build files. CMake and the toolchain file both come from the depends build, so nothing extra has to be installed:
 ```
 make -C $HOME/kodi/tools/depends/target/cmakebuildsys BUILD_DIR=$HOME/kodi/build-wasm
@@ -255,7 +261,7 @@ The build produces four files in the build directory:
 |---|---|
 | `kodi.js` | Emscripten loader and JS glue |
 | `kodi.wasm` | Compiled Kodi |
-| `kodi.data` | Virtual filesystem image: `addons`, `media`, `system` and `userdata` mounted at `/kodi`, plus the Python standard library |
+| `kodi.data` | Virtual filesystem image: `addons`, `media`, `system` and `userdata` mounted at `/kodi`, plus the Python standard library. It is LZ4-compressed: it stays compressed in memory and is decompressed as files are read. Its files are read-only and cannot be memory-mapped |
 | `audio_worklet_processor.js` | Audio processor, loaded by `kodi.js` as an `AudioWorklet` module |
 
 **[back to top](#table-of-contents)**
@@ -401,6 +407,12 @@ Audio only starts after the first user interaction (keyboard, mouse or touch); t
 
 For manual validation use at least one H.264 MP4 and one VP9 WebM sample and check that playback starts in sync, that pause/resume and repeated seeks keep lip-sync, and that end of stream drains cleanly.
 
+## Folders of this device
+
+In a browser with the File System Access API (desktop Chromium browsers), the file browser has an **Add folder from this device...** entry next to **Add network location...**. It opens the browser's folder picker; the chosen folder then appears among the local drives as `device://<folder name>/` and can be added as a source. **Remove** in its context menu there makes Kodi forget the folder. This is also the way to play from a network share: mount it in the operating system and choose the mounted folder.
+
+The browser keeps the access for later sessions and may ask to confirm it again. Access is read-only. The browser refuses some folders, such as the home folder, the desktop and the documents and downloads folders; their subfolders are accepted.
+
 ## Samsung TV information
 
 On a Samsung TV the wasm build reads the Samsung product APIs (`webapis.network`, `webapis.productinfo`), which `tools/wasm/kodi.html` loads from `$WEBAPIS/webapis/webapis.js` only when it detects the Tizen runtime. Their privileges, `network.public` and `productinfo`, are declared in `tools/wasm/tizen/config.xml.in`; both are public-level, so the Public distributor certificate from **[README.Tizen.md](README.Tizen.md)** is sufficient.
@@ -418,4 +430,3 @@ In an ordinary browser none of these APIs exist; the network page then shows loo
 ## Known Incomplete Areas
 
 - Some dependency recipes still need WASM validation/tuning in `tools/depends/target/*`.
-- Binary add-ons are not built for the WASM target.

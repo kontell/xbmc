@@ -101,8 +101,8 @@ void SetDirentFromStat(struct nfsdirent& dirent, const nfs_stat_64& targetStat)
 
 // Gives a symlink's dirent the type, size and times of its target. libnfs follows a relative link
 // from the link's folder, anywhere in a path, so such a link keeps its own path, as in
-// CPosixDirectory. An absolute link is stat'ed by its target's URL, on a context of its own, as it
-// can point into another export, and targetUrl gets that URL to list it under. It keeps its own
+// CPosixDirectory. An absolute link is stat'ed by its target's URL, on the pooled context of the
+// export it points into, and targetUrl gets that URL to list it under. It keeps its own
 // path only if it is a file that libnfs resolves by that path to the same file: libnfs resolves an
 // absolute link from the link's folder on NFSv4, and on NFSv3 drops the rest of a path that goes
 // through one, so a file inside a linked folder couldn't be opened.
@@ -197,8 +197,7 @@ std::vector<std::shared_ptr<CFileItem>> CNFSDirectory::GetDirectoryFromExportLis
     std::string path(pathWithoutSlash + currentExport);
     URIUtils::AddSlashAtEnd(path);
 
-    const auto& item = fileItems.emplace_back(std::make_shared<CFileItem>(currentExport));
-    item->SetPath(std::move(path));
+    const auto& item = fileItems.emplace_back(std::make_shared<CFileItem>(path, currentExport));
     item->SetDateTime(0);
     item->SetFolder(true);
   }
@@ -216,8 +215,7 @@ std::vector<std::shared_ptr<CFileItem>> CNFSDirectory::GetServerList() const
     std::string path("nfs://" + serverAddress);
     URIUtils::AddSlashAtEnd(path);
 
-    const auto& item = fileItems.emplace_back(std::make_shared<CFileItem>(serverAddress));
-    item->SetPath(std::move(path));
+    const auto& item = fileItems.emplace_back(std::make_shared<CFileItem>(path, serverAddress));
     item->SetDateTime(0);
     item->SetFolder(true);
   }
@@ -288,8 +286,7 @@ bool CNFSDirectory::GetDirectory(const CURL& url, CFileItemList &items)
     if (isDir)
       URIUtils::AddSlashAtEnd(path);
 
-    const auto& item = fileItems.emplace_back(std::make_shared<CFileItem>(name));
-    item->SetPath(std::move(path));
+    const auto& item = fileItems.emplace_back(std::make_shared<CFileItem>(path, name));
     item->SetDateTime(GetDirEntryTime(&dirent));
     item->SetFolder(isDir);
     item->SetSize(dirent.size);

@@ -13,6 +13,7 @@
 #include "utils/Digest.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -59,6 +60,9 @@ public:
   };
   ResolveResult ResolvePathAndHash(AddonPtr const& addon) const;
 
+  //! Whether every parsed repository directory excludes this version of Kodi
+  bool ExcludesThisVersion() const { return m_excludesThisVersion; }
+
   // Implementation of CAddon
   void OnPostInstall(bool update, bool modal) override;
 
@@ -70,9 +74,11 @@ private:
                          std::string const& digest,
                          std::vector<AddonInfoPtr>& addons) noexcept;
 
-  static RepositoryDirInfo ParseDirConfiguration(const CAddonExtensions& configuration);
+  static std::optional<RepositoryDirInfo> ParseDirConfiguration(
+      const CAddonExtensions& configuration, bool firstBuild);
 
   RepositoryDirList m_dirs;
+  bool m_excludesThisVersion{false};
 };
 
 using RepositoryPtr = std::shared_ptr<CRepository>;

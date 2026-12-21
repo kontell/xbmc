@@ -23,6 +23,7 @@
 
 #include <cctype>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <string_view>
@@ -40,7 +41,11 @@ class CMusicRole;
 class CSong;
 enum class ReleaseType;
 class ReplayGain;
-class TiXmlNode;
+
+namespace tinyxml2
+{
+class XMLNode;
+} // namespace tinyxml2
 
 namespace dbiplus
 {
@@ -731,7 +736,7 @@ public:
   /////////////////////////////////////////////////
   void ExportToXML(const CLibExportSettings& settings,
                    CGUIDialogProgress* progressDialog = nullptr);
-  bool ExportSongHistory(TiXmlNode* pNode, CGUIDialogProgress* progressDialog = nullptr);
+  bool ExportSongHistory(tinyxml2::XMLNode* pNode, CGUIDialogProgress* progressDialog = nullptr);
   void ImportFromXML(const std::string& xmlFile, CGUIDialogProgress* progressDialog = nullptr);
   bool ImportSongHistory(const std::string& xmlFile,
                          const int total,
@@ -880,10 +885,9 @@ private:
   CMusicRole GetArtistRoleFromDataset(const dbiplus::sql_record* const record,
                                       int offset = 0) const;
   std::string GetMediaDateFromFile(const std::string& strFileNameAndPath) const;
-  void GetFileItemFromDataset(CFileItem* item, const CMusicDbUrl& baseUrl);
-  void GetFileItemFromDataset(const dbiplus::sql_record* const record,
-                              CFileItem* item,
-                              const CMusicDbUrl& baseUrl) const;
+  std::shared_ptr<CFileItem> GetFileItemFromDataset(const CMusicDbUrl& baseUrl);
+  std::shared_ptr<CFileItem> GetFileItemFromDataset(const dbiplus::sql_record* const record,
+                                                    const CMusicDbUrl& baseUrl) const;
   void GetFileItemFromArtistCredits(std::vector<CArtistCredit>& artistCredits,
                                     CFileItem* item) const;
 
